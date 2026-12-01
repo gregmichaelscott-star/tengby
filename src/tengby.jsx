@@ -42,7 +42,7 @@ const buzz = () => { try { navigator.vibrate && navigator.vibrate([200, 100, 200
 // inc = lb to add once every set hits the top of the rep range
 const SESSIONS = {
   ua: { id: "ua", short: "Upper A", label: "Upper A — Strength", exercises: [
-    { name: "Barbell Bench Press", sets: 4, reps: "5–8", rest: 150, inc: 5 },
+    { name: "Barbell Bench Press", sets: 4, reps: "5–8", rest: 150, inc: 5, ramp: "bar" },
     { name: "Weighted Pull-up / Lat Pulldown", sets: 4, reps: "6–10", rest: 120, inc: 5 },
     { name: "Seated DB Shoulder Press", sets: 3, reps: "8–10", rest: 90, inc: 5 },
     { name: "Chest-Supported Row", sets: 3, reps: "8–12", rest: 90, inc: 5 },
@@ -51,7 +51,7 @@ const SESSIONS = {
     { name: "Overhead Cable Triceps Ext.", sets: 3, reps: "10–15", rest: 60, inc: 5 },
   ]},
   la: { id: "la", short: "Lower A", label: "Lower A — Squat", exercises: [
-    { name: "Back Squat", sets: 4, reps: "5–8", rest: 150, inc: 10 },
+    { name: "Back Squat", sets: 4, reps: "5–8", rest: 150, inc: 10, ramp: "bar" },
     { name: "Romanian Deadlift", sets: 3, reps: "6–10", rest: 120, inc: 10 },
     { name: "Walking Lunge", sets: 3, reps: "10/leg", rest: 90, inc: 10 },
     { name: "Lying Leg Curl", sets: 3, reps: "10–15", rest: 60, inc: 10 },
@@ -59,7 +59,7 @@ const SESSIONS = {
     { name: "Hanging Knee Raise", sets: 3, reps: "10–15", rest: 60, inc: 0 },
   ]},
   ub: { id: "ub", short: "Upper B", label: "Upper B — Volume", exercises: [
-    { name: "Incline DB Press", sets: 4, reps: "8–12", rest: 120, inc: 5 },
+    { name: "Incline DB Press", sets: 4, reps: "8–12", rest: 120, inc: 5, ramp: "db" },
     { name: "Neutral-Grip Lat Pulldown", sets: 3, reps: "10–12", rest: 90, inc: 5 },
     { name: "Weighted Dip", sets: 3, reps: "8–12", rest: 90, inc: 5 },
     { name: "Seated Cable Row", sets: 3, reps: "10–12", rest: 90, inc: 5 },
@@ -69,7 +69,7 @@ const SESSIONS = {
     { name: "Triceps Pushdown", sets: 3, reps: "10–15", rest: 60, inc: 5 },
   ]},
   lb: { id: "lb", short: "Lower B", label: "Lower B — Hinge", exercises: [
-    { name: "Trap-Bar Deadlift", sets: 4, reps: "4–6", rest: 150, inc: 10 },
+    { name: "Trap-Bar Deadlift", sets: 4, reps: "4–6", rest: 150, inc: 10, ramp: "bar" },
     { name: "Leg Press", sets: 3, reps: "10–15", rest: 120, inc: 10 },
     { name: "Bulgarian Split Squat", sets: 3, reps: "8–12/leg", rest: 90, inc: 10 },
     { name: "Leg Extension", sets: 3, reps: "12–15", rest: 60, inc: 10 },
@@ -77,7 +77,7 @@ const SESSIONS = {
     { name: "Cable Crunch / Ab Wheel", sets: 3, reps: "10–15", rest: 60, inc: 5 },
   ]},
   travel: { id: "travel", short: "Hotel Gym", label: "Hotel Gym — Full Body", travel: true, exercises: [
-    { name: "Goblet Squat / Bulgarian Split Squat", sets: 3, reps: "10–15", rest: 75, inc: 5 },
+    { name: "Goblet Squat / Bulgarian Split Squat", sets: 3, reps: "10–15", rest: 75, inc: 5, ramp: "db" },
     { name: "DB Bench / Feet-Elevated Push-up", sets: 3, reps: "10–20", rest: 75, inc: 5 },
     { name: "One-Arm DB Row", sets: 3, reps: "10–12/arm", rest: 60, inc: 5 },
     { name: "DB Romanian Deadlift", sets: 3, reps: "10–12", rest: 75, inc: 5 },
@@ -88,6 +88,68 @@ const SESSIONS = {
 };
 const ROTATION = ["ua", "la", "ub", "lb"];
 const isLower = id => id === "la" || id === "lb";
+
+// ── WARM-UPS ─────────────────────────────────────────────────────
+// General warm-up by session type (~8 min), then ramp-up sets on the first big lift.
+const WARMUPS = {
+  upper: [
+    "5 min easy rower or bike — just break a sweat",
+    "Band pull-aparts × 15",
+    "Band or broomstick shoulder pass-throughs × 10",
+    "Scap push-ups × 10",
+    "Light face pulls or band rows × 15",
+    "Arm circles × 10 each way",
+  ],
+  lower: [
+    "5 min bike or incline walk",
+    "Leg swings × 10 each way, each leg",
+    "Bodyweight squats × 15 — pause 2 s at the bottom",
+    "Glute bridges × 15",
+    "Reverse lunges × 6 / leg",
+    "Ankle rocks against a wall × 10 / side",
+  ],
+  travel: [
+    "5 min treadmill, bike or brisk stairs",
+    "World's greatest stretch × 5 / side",
+    "Bodyweight squats × 15",
+    "Push-ups × 10",
+    "Arm circles × 10 each way + band pull-aparts if you have one",
+  ],
+};
+const warmupFor = id => id === "travel" ? WARMUPS.travel : isLower(id) ? WARMUPS.lower : WARMUPS.upper;
+
+// Ramp-up sets toward the working weight. kind: "bar" (barbell / trap bar) or "db" (per dumbbell).
+function rampSets(weight, unit, kind) {
+  const w = num(weight);
+  const step = unit === "kg" ? 2.5 : 5;
+  const bar = unit === "kg" ? 20 : 45;
+  const rnd = x => Math.round(x / step) * step;
+  if (kind === "db") {
+    if (!w) return "1–2 light sets (about half, then three-quarters of your work weight) × 8–10, 5";
+    const sets = [[0.5, 10], [0.75, 5]].map(([p, r]) => [rnd(w * p), r]).filter(([x]) => x > 0 && x < w);
+    return sets.map(([x, r]) => `${x}×${r}`).join(" · ") || "1 light set × 10";
+  }
+  if (!w || w <= bar) return `Empty bar × 10, then a few lighter sets up to your work weight`;
+  const out = [[bar, 10]];
+  for (const [p, r] of [[0.5, 5], [0.7, 3], [0.85, 1]]) {
+    const x = rnd(w * p);
+    if (x > out[out.length - 1][0] && x < w) out.push([x, r]);
+  }
+  return out.map(([x, r]) => `${x}×${r}`).join(" · ");
+}
+
+function WarmupList({ id, compact }) {
+  return (
+    <ul style={{...s.tipList, marginTop: compact ? 6 : 0}}>
+      {warmupFor(id).map((x, i) => <li key={i} style={{...s.tipItem, fontSize: compact ? 13 : 14, marginBottom: 4}}>{x}</li>)}
+    </ul>
+  );
+}
+
+// ── progress maths ───────────────────────────────────────────────
+const toLb = (w, unit) => unit === "kg" ? w * 2.20462 : w;
+// Epley estimate; only trusted up to ~12 reps
+const e1rm = (w, reps) => reps <= 1 ? w : w * (1 + Math.min(reps, 12) / 30);
 
 // last logged instance of an exercise (sessions are newest-first)
 function lastFor(sessions, name) {
@@ -181,6 +243,7 @@ export default function Tengby() {
 
 // ── TODAY TAB ────────────────────────────────────────────────────
 function TodayTab({ nextId, sessions, travel, daysSinceDeload, start, weighins, food, openLog, goTab }) {
+  const [showWarm, setShowWarm] = useState(false);
   const sess = SESSIONS[nextId];
   const today = todayKey();
   const doneToday = sessions.filter(x => x.date === today);
@@ -214,6 +277,10 @@ function TodayTab({ nextId, sessions, travel, daysSinceDeload, start, weighins, 
       <section style={s.card}>
         <div style={s.miniLabel}>{travel ? "Travel session" : "Next in rotation"}</div>
         <h2 style={{...s.cardTitle, fontSize: 28, margin: "2px 0 12px", color: colors.amber}}>{sess.label}</h2>
+        <button style={s.warmToggle} onClick={() => setShowWarm(v => !v)}>
+          <span>Warm-up · ~8 min</span><span style={{color: colors.paperDim}}>{showWarm ? "▲" : "▼"}</span>
+        </button>
+        {showWarm && <div style={{padding: "2px 0 10px"}}><WarmupList id={nextId} compact /><div style={{...s.hint, marginTop: 6}}>Then ramp-up sets on the first big lift — the app works them out when you start.</div></div>}
         <ul style={s.exList}>
           {sess.exercises.map((ex, i) => {
             const sug = suggestion(sessions, ex);
@@ -274,6 +341,8 @@ function LogModal({ session, deload, history, onSave, onClose }) {
   }));
   const [notes, setNotes] = useState("");
   const [rpe, setRpe] = useState("");
+  const [warmOpen, setWarmOpen] = useState(!deload);
+  const [warmDone, setWarmDone] = useState(false);
   const [rest, setRest] = useState(null); // { end, total, name }
   const [now, setNow] = useState(Date.now());
 
@@ -330,6 +399,16 @@ function LogModal({ session, deload, history, onSave, onClose }) {
         )}
 
         <div style={s.modalBody}>
+          <div style={{...s.exBlock, paddingTop: 12}}>
+            <button style={s.warmToggle} onClick={() => setWarmOpen(v => !v)}>
+              <span style={{color: warmDone ? colors.sage : colors.amber}}>{warmDone ? "✓ Warm-up done" : "Warm-up · ~8 min"}</span>
+              <span style={{color: colors.paperDim}}>{warmOpen ? "▲" : "▼"}</span>
+            </button>
+            {warmOpen && <>
+              <WarmupList id={session.id} compact />
+              <button style={{...s.addSetBtn, color: warmDone ? colors.paperDim : colors.amber}} onClick={() => { setWarmDone(d => !d); if (!warmDone) setWarmOpen(false); }}>{warmDone ? "Undo" : "Done — start lifting"}</button>
+            </>}
+          </div>
           {exData.map((ex, ei) => (
             <div key={ei} style={s.exBlock}>
               <div style={s.exBlockHeader}>
@@ -337,6 +416,7 @@ function LogModal({ session, deload, history, onSave, onClose }) {
                 <span style={s.exBlockPlanned}>{ex.sets} × {ex.reps}{ex.rest ? ` · ${ex.rest}s` : ""}</span>
               </div>
               <div style={s.hint}>{ex.note ? ex.note + ". " : ""}{ex.hint}</div>
+              {ex.ramp && <div style={{...s.hint, color: colors.paperDim, marginTop: 4}}>Ramp-up{ex.ramp === "db" ? " (per DB)" : ""}: {rampSets(ex.loggedSets[0]?.weight, ex.loggedSets[0]?.unit || "lb", ex.ramp)}</div>}
               <div style={s.setGrid}>
                 <div style={s.setGridHeader}><span>Set</span><span>Reps</span><span>Weight</span><span></span><span>✓</span><span></span></div>
                 {ex.loggedSets.map((st, si) => (
@@ -414,6 +494,19 @@ function PlanTab({ openLog }) {
           </div>
         );
       })}
+
+      <section style={s.card}>
+        <h2 style={s.cardTitle}>Warm-ups</h2>
+        <p style={s.bodyText}>About 8 minutes before every session, then ramp-up sets on the first big lift. They're also shown when you start a session.</p>
+        {[["Upper days","upper"],["Lower days","lower"],["Hotel gym","travel"]].map(([label, k]) => (
+          <div key={k} style={{marginBottom: 12}}>
+            <div style={s.miniLabel}>{label}</div>
+            <WarmupList id={k === "upper" ? "ua" : k === "lower" ? "la" : "travel"} compact />
+          </div>
+        ))}
+        <div style={s.miniLabel}>Ramp-up sets (bench, squat, trap-bar)</div>
+        <p style={{...s.bodyText, margin: 0}}>Empty bar × 10 → 50% × 5 → 70% × 3 → 85% × 1, then your working sets. Low reps so you're warm, not tired. For dumbbell presses: 50% × 10, 75% × 5.</p>
+      </section>
 
       <section style={s.card}>
         <h2 style={s.cardTitle}>Progression</h2>
@@ -519,7 +612,9 @@ function ProgressTab({ weighins, setWeighins, waist, setWaist, sessions }) {
   const [w, setW] = useState(weighins[today] ? String(weighins[today]) : "");
   const [wa, setWa] = useState("");
   const [saved, setSaved] = useState("");
+  const [wView, setWView] = useState("weekly");
 
+  const daily = useMemo(() => Object.entries(weighins).sort(([a], [b]) => a < b ? -1 : 1).map(([date, v]) => ({ x: date, y: v })), [weighins]);
   const weeks = useMemo(() => {
     const m = {};
     for (const [k, v] of Object.entries(weighins)) { const ws = weekStart(k); (m[ws] = m[ws] || []).push(v); }
@@ -545,19 +640,6 @@ function ProgressTab({ weighins, setWeighins, waist, setWaist, sessions }) {
     else verdict = { c: colors.coral, t: "Stalled for 2 weeks. Cut 1 cupped hand of carbs from one meal a day, or add 2,000 daily steps." };
   }
 
-  // key lifts — best top-set weight per session over time
-  const lifts = ["Barbell Bench Press", "Back Squat", "Trap-Bar Deadlift", "Seated DB Shoulder Press"];
-  const liftData = lifts.map(name => {
-    const pts = [];
-    for (const sess of [...sessions].reverse()) {
-      if (sess.deload) continue;
-      const ex = sess.exercises.find(e => e.name === name);
-      const ws = ex ? ex.sets.map(st => num(st.weight)).filter(x => x !== null) : [];
-      if (ws.length) pts.push({ x: sess.date, y: Math.max(...ws) });
-    }
-    return { name, pts };
-  }).filter(l => l.pts.length);
-
   return (
     <div>
       <section style={s.card}>
@@ -574,10 +656,17 @@ function ProgressTab({ weighins, setWeighins, waist, setWaist, sessions }) {
       </section>
 
       <section style={s.card}>
-        <h2 style={s.cardTitle}>Weekly average weight</h2>
-        {weeks.length < 2
-          ? <p style={s.bodyText}>Weigh in daily. The chart starts once you have two weeks of data{weeks.length ? ` (this week so far: ${weeks[0].avg} lb)` : ""}.</p>
-          : <LineChart points={weeks.map(x => ({ x: x.week, y: x.avg }))} unit="lb" color={colors.amber} />}
+        <div style={s.chartHead}>
+          <h2 style={{...s.cardTitle, margin: 0}}>Body weight</h2>
+          <Seg value={wView} onChange={setWView} options={[["weekly","Weekly avg"],["daily","Daily"]]} />
+        </div>
+        {wView === "weekly"
+          ? (weeks.length < 2
+              ? <p style={s.bodyText}>Weigh in daily. The weekly chart starts once you have two weeks of data{weeks.length ? ` (this week so far: ${weeks[weeks.length - 1].avg} lb)` : ""}. Switch to Daily to see every weigh-in.</p>
+              : <><LineChart points={weeks.map(x => ({ x: x.week, y: x.avg }))} unit="lb" color={colors.amber} /><ChangeLine pts={weeks.map(x => ({ x: x.week, y: x.avg }))} unit="lb" lowerIsBetter /></>)
+          : (daily.length < 2
+              ? <p style={s.bodyText}>Two weigh-ins needed for a chart.{daily.length ? ` Latest: ${daily[0].y} lb.` : ""}</p>
+              : <><LineChart points={daily} unit="lb" color={colors.amber} /><ChangeLine pts={daily} unit="lb" lowerIsBetter /></>)}
         {verdict && <div style={{...s.verdict, borderColor: verdict.c, color: verdict.c}}>{verdict.t}</div>}
       </section>
 
@@ -588,23 +677,173 @@ function ProgressTab({ weighins, setWeighins, waist, setWaist, sessions }) {
           : <LineChart points={waistList.map(x => ({ x: x.date, y: x.v }))} unit="in" color={colors.sage} />}
       </section>
 
-      <section style={s.card}>
-        <h2 style={s.cardTitle}>Key lifts — top set</h2>
-        {liftData.length === 0
-          ? <p style={s.bodyText}>Log a few sessions and your bench, squat, deadlift and press trends show here.</p>
-          : liftData.map(l => (
-              <div key={l.name} style={{ marginBottom: 16 }}>
-                <div style={s.liftHead}><span>{l.name}</span><span style={s.exSetsReps}>{l.pts[l.pts.length - 1].y} lb{l.pts.length > 1 ? ` (${l.pts[l.pts.length - 1].y - l.pts[0].y >= 0 ? "+" : ""}${r1(l.pts[l.pts.length - 1].y - l.pts[0].y)})` : ""}</span></div>
-                {l.pts.length > 1 && <LineChart points={l.pts} unit="lb" color={colors.paper} small />}
-              </div>
-            ))}
-      </section>
+      <ExerciseProgress sessions={sessions} />
+      <VolumeProgress sessions={sessions} />
 
       <section style={s.card}>
         <h2 style={s.cardTitle}>Monthly photos</h2>
         <p style={{...s.bodyText, margin: 0}}>Front, side and back in the same light, once a month. You're done cutting when you can see the outline of your abs in normal light and your waist has stopped shrinking.</p>
       </section>
     </div>
+  );
+}
+
+function Seg({ value, onChange, options }) {
+  return (
+    <div style={s.seg}>
+      {options.map(([v, label]) => (
+        <button key={v} onClick={() => onChange(v)} style={{...s.segBtn, ...(value === v ? s.segBtnActive : {})}}>{label}</button>
+      ))}
+    </div>
+  );
+}
+
+function ChangeLine({ pts, unit, lowerIsBetter }) {
+  const first = pts[0].y, last = pts[pts.length - 1].y, d = r1(last - first);
+  const good = lowerIsBetter ? d < 0 : d > 0;
+  return (
+    <div style={{...s.hint, marginTop: 8, color: d === 0 ? colors.paperDim : good ? colors.sage : colors.coral}}>
+      {r1(last).toLocaleString()} {unit} now · {d > 0 ? "+" : ""}{d.toLocaleString()} {unit} since {shortDate(pts[0].x)}
+    </div>
+  );
+}
+
+// per-exercise history: [{ date, top, e1rm, vol, best }] — all weights in lb, deloads skipped
+function exerciseHistory(sessions, name) {
+  const out = [];
+  for (const sess of [...sessions].reverse()) {
+    if (sess.deload) continue;
+    const ex = sess.exercises.find(e => e.name === name);
+    if (!ex) continue;
+    let top = null, est = null, vol = 0, best = null;
+    for (const st of ex.sets) {
+      const w = num(st.weight), r = num(st.reps);
+      if (w === null || r === null || r <= 0) continue;
+      const lb = toLb(w, st.unit);
+      vol += lb * r;
+      if (top === null || lb > top) { top = lb; best = `${st.weight} ${st.unit} × ${r}`; }
+      const e = e1rm(lb, r);
+      if (est === null || e > est) est = e;
+    }
+    if (top !== null) out.push({ date: sess.date, top: r1(top), e1rm: Math.round(est), vol: Math.round(vol), best });
+  }
+  return out;
+}
+
+const KEY_LIFTS = ["Barbell Bench Press", "Back Squat", "Trap-Bar Deadlift", "Seated DB Shoulder Press"];
+
+function ExerciseProgress({ sessions }) {
+  const logged = useMemo(() => {
+    const seen = new Set();
+    for (const sess of sessions) for (const ex of sess.exercises) if (ex.sets.some(st => num(st.weight) !== null && num(st.reps) !== null)) seen.add(ex.name);
+    const all = [...seen];
+    return [...KEY_LIFTS.filter(n => seen.has(n)), ...all.filter(n => !KEY_LIFTS.includes(n)).sort()];
+  }, [sessions]);
+  const [name, setName] = useState(null);
+  const [metric, setMetric] = useState("e1rm");
+  const pick = name && logged.includes(name) ? name : logged[0];
+  const hist = useMemo(() => pick ? exerciseHistory(sessions, pick) : [], [sessions, pick]);
+  const pts = hist.map(h => ({ x: h.date, y: h[metric] }));
+  const pr = hist.length ? Math.max(...hist.map(h => h[metric])) : null;
+  const metricHelp = {
+    e1rm: "Estimated 1-rep max from your best set (weight × reps). Rises with either more weight or more reps — the best single number for strength on a cut.",
+    top: "Heaviest weight you used that session.",
+    vol: "Weight × reps across every set of this exercise.",
+  };
+
+  return (
+    <section style={s.card}>
+      <h2 style={s.cardTitle}>Lift progress</h2>
+      {logged.length === 0
+        ? <p style={{...s.bodyText, margin: 0}}>Log a session with weights and reps, and every exercise's trend shows up here.</p>
+        : <>
+            <select style={{...s.input, fontFamily: "'Inter',sans-serif", fontSize: 15}} value={pick} onChange={e => setName(e.target.value)}>
+              {logged.map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <Seg value={metric} onChange={setMetric} options={[["e1rm","Est. 1RM"],["top","Top weight"],["vol","Volume"]]} />
+            <div style={{...s.hint, color: colors.paperDim, margin: "10px 0"}}>{metricHelp[metric]}</div>
+            {pts.length > 1
+              ? <><LineChart points={pts} unit="lb" color={colors.paper} /><ChangeLine pts={pts} unit="lb" /></>
+              : <p style={{...s.bodyText, margin: 0}}>One session logged so far — the chart appears after the next one.</p>}
+            <div style={s.statRow3}>
+              <Mini label="Sessions" value={hist.length} />
+              <Mini label={metric === "vol" ? "Best volume" : "Best"} value={pr !== null ? `${pr.toLocaleString()}` : "—"} />
+              <Mini label="Last best set" value={hist.length ? hist[hist.length - 1].best : "—"} />
+            </div>
+          </>}
+    </section>
+  );
+}
+
+function Mini({ label, value }) {
+  return <div style={s.mini}><span style={{...s.statValue, fontSize: 14}}>{value}</span><span style={s.statLabel}>{label}</span></div>;
+}
+
+function VolumeProgress({ sessions }) {
+  const [view, setView] = useState("all");
+  const weeks = useMemo(() => {
+    const m = {};
+    for (const sess of sessions) {
+      if (sess.deload) continue;
+      const ws = weekStart(sess.date);
+      const row = m[ws] = m[ws] || { week: ws, all: 0, upper: 0, lower: 0, n: 0 };
+      row.n++;
+      let v = 0;
+      for (const ex of sess.exercises) for (const st of ex.sets) {
+        const w = num(st.weight), r = num(st.reps);
+        if (w !== null && r !== null) v += toLb(w, st.unit) * r;
+      }
+      row.all += v;
+      if (isLower(sess.dayId)) row.lower += v; else row.upper += v;
+    }
+    return Object.values(m).sort((a, b) => a.week < b.week ? -1 : 1).slice(-12);
+  }, [sessions]);
+
+  return (
+    <section style={s.card}>
+      <div style={s.chartHead}>
+        <h2 style={{...s.cardTitle, margin: 0}}>Weekly volume</h2>
+        <Seg value={view} onChange={setView} options={[["all","All"],["upper","Upper"],["lower","Lower"]]} />
+      </div>
+      {weeks.length === 0
+        ? <p style={{...s.bodyText, margin: 0}}>Total weight × reps per week. Shows up once you've logged a session.</p>
+        : <>
+            <BarChart bars={weeks.map(w => ({ x: w.week, y: Math.round(w[view]), n: w.n }))} color={view === "lower" ? colors.sage : colors.amber} />
+            <div style={{...s.hint, color: colors.paperDim, marginTop: 8}}>Last 12 weeks, lb, deloads excluded. On a cut, holding volume steady is a win.</div>
+          </>}
+    </section>
+  );
+}
+
+function BarChart({ bars, color }) {
+  const W = 320, H = 150, P = { l: 34, r: 6, t: 14, b: 20 };
+  const hi = Math.max(1, ...bars.map(b => b.y));
+  const slot = (W - P.l - P.r) / bars.length, bw = Math.min(26, slot * 0.7);
+  const Y = v => P.t + (1 - v / hi) * (H - P.t - P.b);
+  const k = v => v >= 1000 ? `${Math.round(v / 1000)}k` : String(v);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label={`Weekly volume, latest ${bars[bars.length - 1].y} lb`}>
+      {[hi, hi / 2].map((v, i) => (
+        <g key={i}>
+          <line x1={P.l} x2={W - P.r} y1={Y(v)} y2={Y(v)} stroke={colors.line} />
+          <text x={P.l - 6} y={Y(v) + 4} textAnchor="end" style={s.axisText}>{k(Math.round(v))}</text>
+        </g>
+      ))}
+      <line x1={P.l} x2={W - P.r} y1={Y(0)} y2={Y(0)} stroke={colors.line} />
+      {bars.map((b, i) => {
+        const x = P.l + i * slot + (slot - bw) / 2, last = i === bars.length - 1;
+        return (
+          <g key={b.x}>
+            <rect x={x} y={Y(b.y)} width={bw} height={Math.max(0, Y(0) - Y(b.y))} rx="2" fill={color} opacity={last ? 1 : 0.55}>
+              <title>{`Week of ${shortDate(b.x)}: ${b.y.toLocaleString()} lb, ${b.n} session${b.n === 1 ? "" : "s"}`}</title>
+            </rect>
+            {last && <text x={x + bw / 2} y={Y(b.y) - 4} textAnchor="middle" style={s.axisText}>{k(b.y)}</text>}
+          </g>
+        );
+      })}
+      <text x={P.l} y={H - 4} style={s.axisText}>{shortDate(bars[0].x)}</text>
+      {bars.length > 1 && <text x={W - P.r} y={H - 4} textAnchor="end" style={s.axisText}>{shortDate(bars[bars.length - 1].x)}</text>}
+    </svg>
   );
 }
 
@@ -912,6 +1151,13 @@ const s = {
   verdict:{marginTop:14,border:"1px solid",borderRadius:4,padding:"10px 12px",fontSize:13.5,lineHeight:1.45},
   axisText:{fontFamily:mono,fontSize:10,fill:colors.paperDim},
   liftHead:{display:"flex",justifyContent:"space-between",gap:10,fontSize:14,marginBottom:6},
+  chartHead:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,marginBottom:14,flexWrap:"wrap"},
+  seg:{display:"inline-flex",border:`1px solid ${colors.line}`,borderRadius:20,overflow:"hidden"},
+  segBtn:{background:"transparent",border:"none",color:colors.paperDim,fontFamily:bebas,fontSize:14,letterSpacing:"0.04em",padding:"6px 12px",cursor:"pointer"},
+  segBtnActive:{background:colors.amber,color:colors.ink},
+  statRow3:{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:8,marginTop:14},
+  mini:{display:"flex",flexDirection:"column",alignItems:"center",gap:2,background:colors.mat,border:`1px solid ${colors.line}`,borderRadius:4,padding:"8px 4px",textAlign:"center"},
+  warmToggle:{width:"100%",display:"flex",justifyContent:"space-between",alignItems:"center",background:"transparent",border:`1px solid ${colors.line}`,borderRadius:3,color:colors.amber,fontFamily:bebas,fontSize:15,letterSpacing:"0.04em",padding:"9px 12px",cursor:"pointer",marginBottom:8},
   // FOOD
   weekRow:{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",gap:8},
   weekCell:{display:"flex",flexDirection:"column",alignItems:"center",gap:6},
