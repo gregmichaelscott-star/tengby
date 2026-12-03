@@ -924,10 +924,15 @@ const HABITS = [
 
 function FoodTab({ food, setFood, sessions }) {
   const today = todayKey();
-  const trainedToday = sessions.some(x => x.date === today);
-  const day = food[today] || { training: trainedToday, checks: {} };
-  const training = day.training ?? trainedToday;
-  const set = patch => setFood(p => ({ ...p, [today]: { ...day, training, ...patch } }));
+  const [sel, setSel] = useState(today);
+  const isToday = sel === today;
+  const trainedThatDay = sessions.some(x => x.date === sel);
+  const day = food[sel] || { training: trainedThatDay, checks: {} };
+  const training = day.training ?? trainedThatDay;
+  const set = patch => setFood(p => ({ ...p, [sel]: { ...day, training, ...patch } }));
+  const go = n => setSel(k => { const next = addDays(k, n); return next > today ? today : next; });
+  const dayTitle = isToday ? "Today" : sel === addDays(today, -1) ? "Yesterday"
+    : keyToDate(sel).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
   const toggle = key => set({ checks: { ...day.checks, [key]: !day.checks[key] } });
   const total = 3 * MEAL_ITEMS.length + HABITS.length;
   const score = d => d ? Object.values(d.checks || {}).filter(Boolean).length : 0;
@@ -937,9 +942,14 @@ function FoodTab({ food, setFood, sessions }) {
     <div>
       <section style={s.card}>
         <div style={{display: "flex", justifyContent: "space-between", alignItems: "baseline"}}>
-          <h2 style={{...s.cardTitle, margin: 0}}>Today</h2>
+          <div style={{display: "flex", alignItems: "center", gap: 10}}>
+            <button onClick={() => go(-1)} style={s.dayNavBtn} aria-label="Previous day">‹</button>
+            <h2 style={{...s.cardTitle, margin: 0}}>{dayTitle}</h2>
+            <button onClick={() => go(1)} disabled={isToday} style={{...s.dayNavBtn, opacity: isToday ? 0.3 : 1}} aria-label="Next day">›</button>
+          </div>
           <span style={s.exSetsReps}>{score(day)}/{total}</span>
         </div>
+        {!isToday && <button onClick={() => setSel(today)} style={s.backToday}>Back to today</button>}
         <div style={{...s.sportSwitch, padding: "12px 0 4px"}}>
           {[[true, "Training day"], [false, "Rest day"]].map(([v, label]) => (
             <button key={label} onClick={() => set({ training: v })} style={{...s.sportBtn, ...(training === v ? s.sportBtnActive : {})}}>{label}</button>
@@ -967,10 +977,10 @@ function FoodTab({ food, setFood, sessions }) {
           {last7.map(k => {
             const sc = score(food[k]), pct = sc / total;
             return (
-              <div key={k} style={s.weekCell}>
+              <button key={k} onClick={() => setSel(k)} aria-label={`Edit ${shortDate(k)}`} style={{...s.weekCell, ...s.weekCellBtn, ...(k === sel ? s.weekCellSel : {})}}>
                 <div style={s.weekBarWrap}><div style={{...s.weekBar, height: `${Math.max(4, pct * 100)}%`, background: pct >= 0.8 ? colors.sage : pct >= 0.5 ? colors.amber : colors.coral, opacity: sc ? 1 : 0.25}} /></div>
                 <span style={s.statLabel}>{keyToDate(k).toLocaleDateString(undefined, { weekday: "narrow" })}</span>
-              </div>
+              </button>
             );
           })}
         </div>
@@ -1194,6 +1204,10 @@ const s = {
   // FOOD
   weekRow:{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",gap:8},
   weekCell:{display:"flex",flexDirection:"column",alignItems:"center",gap:6},
+  weekCellBtn:{background:"none",border:"1px solid transparent",borderRadius:8,padding:"4px 0",cursor:"pointer",font:"inherit",color:"inherit"},
+  weekCellSel:{borderColor:colors.line},
+  dayNavBtn:{background:"none",border:"none",color:"inherit",fontSize:24,lineHeight:1,padding:"0 4px",cursor:"pointer"},
+  backToday:{background:"none",border:"none",color:colors.sage,padding:"6px 0 0",cursor:"pointer",font:"inherit",fontSize:13},
   weekBarWrap:{height:60,width:"100%",maxWidth:28,background:colors.mat,borderRadius:3,display:"flex",alignItems:"flex-end",overflow:"hidden"},
   weekBar:{width:"100%",borderRadius:3},
   // MODAL
