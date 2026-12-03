@@ -87,6 +87,18 @@ const SESSIONS = {
   ]},
 };
 const ROTATION = ["ua", "la", "ub", "lb"];
+
+// Weekly split, indexed by JS getDay() (0 = Sun). `session` is a SESSIONS id on lifting days.
+const WEEK = [
+  { d: "Sun", label: "Rest",           note: "Full rest. Get your steps in and prep food for the week." },
+  { d: "Mon", label: "Upper A",        session: "ua" },
+  { d: "Tue", label: "Lower A",        session: "la" },
+  { d: "Wed", label: "Rest or zone 2", note: "Optional zone 2: 25–35 min incline walk, bike or rower at a conversational pace. Otherwise rest." },
+  { d: "Thu", label: "Upper B",        session: "ub" },
+  { d: "Fri", label: "Lower B",        session: "lb" },
+  { d: "Sat", label: "Cardio or sport", note: "Zone 2 or something active you enjoy. Optional: one hard interval session (6–10 × 20 s sled or bike sprints) — use the Timer tab." },
+];
+const todayPlan = () => WEEK[new Date().getDay()];
 const isLower = id => id === "la" || id === "lb";
 
 // ── WARM-UPS ─────────────────────────────────────────────────────
@@ -193,8 +205,8 @@ export default function Tengby() {
   const [logModal, setLogModal]   = useState(null); // { sessionId, deload }
   const [pendingPreset, setPendingPreset] = useState(null);
 
-  const lastMain = sessions.find(s => ROTATION.includes(s.dayId));
-  const nextId = travel ? "travel" : lastMain ? ROTATION[(ROTATION.indexOf(lastMain.dayId) + 1) % 4] : "ua";
+  const plan = todayPlan();
+  const nextId = travel ? "travel" : plan.session || null; // null = no lifting scheduled today
   const deloadFrom = lastDeload || start;
   const daysSinceDeload = daysBetween(deloadFrom, todayKey());
 
@@ -225,7 +237,7 @@ export default function Tengby() {
       </header>
 
       <main style={s.main}>
-        {tab === "today"    && <TodayTab nextId={nextId} sessions={sessions} travel={travel} daysSinceDeload={daysSinceDeload} start={start} weighins={weighins} food={food} openLog={openLog} goTab={setTab} />}
+        {tab === "today"    && <TodayTab nextId={nextId} plan={plan}sessions={sessions} travel={travel} daysSinceDeload={daysSinceDeload} start={start} weighins={weighins} food={food} openLog={openLog} goTab={setTab} />}
         {tab === "plan"     && <PlanTab openLog={openLog} />}
         {tab === "log"      && <LogTab sessions={sessions} deleteSession={deleteSession} />}
         {tab === "progress" && <ProgressTab weighins={weighins} setWeighins={setWeighins} waist={waist} setWaist={setWaist} sessions={sessions} start={start} />}
@@ -242,9 +254,9 @@ export default function Tengby() {
 }
 
 // ── TODAY TAB ────────────────────────────────────────────────────
-function TodayTab({ nextId, sessions, travel, daysSinceDeload, start, weighins, food, openLog, goTab }) {
+function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weighins, food, openLog, goTab }) {
   const [showWarm, setShowWarm] = useState(false);
-  const sess = SESSIONS[nextId];
+  const sess = nextId ? SESSIONS[nextId] : null;
   const today = todayKey();
   const doneToday = sessions.filter(x => x.date === today);
   const weekAgo = addDays(today, -6);
@@ -274,8 +286,22 @@ function TodayTab({ nextId, sessions, travel, daysSinceDeload, start, weighins, 
         <div style={s.doneNote}>✓ Logged today: {doneToday.map(x => x.dayLabel).join(", ")}</div>
       )}
 
-      <section style={s.card}>
-        <div style={s.miniLabel}>{travel ? "Travel session" : "Next in rotation"}</div>
+      {!sess && (
+        <section style={s.card}>
+          <div style={s.miniLabel}>Today · {plan.d}</div>
+          <h2 style={{...s.cardTitle, fontSize: 28, margin: "2px 0 10px", color: colors.sage}}>{plan.label}</h2>
+          <p style={{...s.bodyText, margin: 0}}>{plan.note}</p>
+          <div style={s.pickRow}>
+            <span style={s.miniLabel}>Train anyway:</span>
+            {ROTATION.map(id => (
+              <button key={id} style={s.chipBtn} onClick={() => openLog(id)}>{SESSIONS[id].short}</button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {sess && <section style={s.card}>
+        <div style={s.miniLabel}>{travel ? "Travel session" : `Today · ${plan.d}`}</div>
         <h2 style={{...s.cardTitle, fontSize: 28, margin: "2px 0 12px", color: colors.amber}}>{sess.label}</h2>
         <button style={s.warmToggle} onClick={() => setShowWarm(v => !v)}>
           <span>Warm-up · ~8 min</span><span style={{color: colors.paperDim}}>{showWarm ? "▲" : "▼"}</span>
@@ -307,7 +333,7 @@ function TodayTab({ nextId, sessions, travel, daysSinceDeload, start, weighins, 
             ))}
           </div>
         )}
-      </section>
+      </section>}
 
       <section style={s.card}>
         <h2 style={s.cardTitle}>Every day</h2>
@@ -463,11 +489,18 @@ function PlanTab({ openLog }) {
       <section style={s.card}>
         <h2 style={s.cardTitle}>Weekly split</h2>
         <table style={s.table}><tbody>
-          {[["Mon","Upper A"],["Tue","Lower A"],["Wed","Rest or zone 2"],["Thu","Upper B"],["Fri","Lower B"],["Sat","Cardio or sport"],["Sun","Rest"]].map(([d,w]) => (
-            <tr key={d}><td style={s.tdDay}>{d}</td><td style={s.td}>{w}</td></tr>
-          ))}
+          {[1,2,3,4,5,6,0].map(i => {
+            const { d, label } = WEEK[i];
+            const isToday = i === new Date().getDay();
+            return (
+              <tr key={d}>
+                <td style={{...s.tdDay, ...(isToday ? { color: colors.paper, fontWeight: 700 } : {})}}>{d}</td>
+                <td style={{...s.td, ...(isToday ? { color: colors.amber, fontWeight: 700 } : {})}}>{label}{isToday ? "  ← today" : ""}</td>
+              </tr>
+            );
+          })}
         </tbody></table>
-        <p style={{...s.bodyText, marginTop: 12, marginBottom: 0}}>3-day week: keep rotating through the four sessions in order. Today always shows the next one.</p>
+        <p style={{...s.bodyText, marginTop: 12, marginBottom: 0}}>The Today tab follows this schedule by day of the week. Missed a day or training on a different day? Pick any session from the buttons at the bottom of the Today card.</p>
       </section>
 
       {Object.values(SESSIONS).map(sess => {
