@@ -3,7 +3,7 @@
   "short_name": "TENGBY",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#2E2C29",
-  "theme_color": "#2E2C29",
+  "background_color": "#140B24",
+  "theme_color": "#140B24",
   "icons": []
 }

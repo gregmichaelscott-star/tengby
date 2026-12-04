@@ -1123,28 +1123,30 @@ function NumberField({ label, value, onChange, disabled }) {
 }
 
 // ── DESIGN TOKENS ─────────────────────────────────────────────────
+// Vice City night: deep indigo sky, sunset orange, ocean teal, neon pink for warnings.
 const colors = {
-  mat:"#2E2C29", matDeep:"#262420", paper:"#F2EFE9", paperDim:"#C9C3B6",
-  amber:"#E8B33D", sage:"#8C9A88", coral:"#D1603D", line:"rgba(242,239,233,0.14)", ink:"#211F1C",
+  mat:"#140B24", matDeep:"#1E1135", paper:"#FFF3EA", paperDim:"#B6A6CF",
+  amber:"#FF8A3D", sage:"#22D3C5", coral:"#FF3D8B", line:"rgba(255,243,234,0.12)", ink:"#1A0B22",
+  sunset:"linear-gradient(100deg,#FFB347 0%,#FF7A3D 45%,#FF3D8B 100%)",
 };
 
 const bebas = "'Bebas Neue','Inter',sans-serif";
 const mono = "'JetBrains Mono',monospace";
 
 const s = {
-  app:{minHeight:"100vh",background:colors.mat,color:colors.paper,fontFamily:"'Inter',sans-serif",paddingBottom:48},
-  header:{position:"sticky",top:0,zIndex:5,background:colors.matDeep,borderBottom:`1px solid ${colors.line}`,paddingTop:"max(18px, env(safe-area-inset-top))"},
+  app:{minHeight:"100vh",background:"transparent",color:colors.paper,fontFamily:"'Inter',sans-serif",paddingBottom:48},
+  header:{position:"sticky",top:0,zIndex:5,background:"linear-gradient(180deg,#2A1247 0%,#1E1135 100%)",borderBottom:"2px solid transparent",borderImage:`${colors.sunset} 1`,paddingTop:"max(18px, env(safe-area-inset-top))"},
   headerInner:{display:"flex",alignItems:"baseline",justifyContent:"space-between",padding:"0 20px"},
-  wordmark:{fontFamily:bebas,fontSize:32,letterSpacing:"0.08em",margin:0,color:colors.paper},
-  dateChip:{fontFamily:mono,fontSize:12,color:colors.amber,letterSpacing:"0.04em"},
+  wordmark:{fontFamily:bebas,fontSize:34,letterSpacing:"0.08em",margin:0,fontStyle:"italic",background:colors.sunset,WebkitBackgroundClip:"text",backgroundClip:"text",color:"transparent",textShadow:"0 0 18px rgba(255,61,139,0.35)"},
+  dateChip:{fontFamily:mono,fontSize:12,color:colors.sage,letterSpacing:"0.04em"},
   sportSwitch:{display:"flex",gap:8,padding:"12px 20px 0"},
   sportBtn:{flex:1,background:colors.mat,border:`1px solid ${colors.line}`,borderRadius:20,color:colors.paperDim,fontFamily:bebas,fontSize:15,letterSpacing:"0.04em",padding:"9px 0",cursor:"pointer",minHeight:40},
-  sportBtnActive:{background:colors.amber,color:colors.ink,border:`1px solid ${colors.amber}`},
+  sportBtnActive:{background:colors.sunset,color:colors.ink,border:"1px solid transparent"},
   tabs:{display:"flex",gap:0,marginTop:12,padding:"0 8px",overflowX:"auto"},
   tabBtn:{flex:"1 0 auto",padding:"12px 8px",background:"transparent",border:"none",borderBottom:`3px solid transparent`,color:colors.paperDim,fontFamily:bebas,fontSize:15,letterSpacing:"0.04em",cursor:"pointer",whiteSpace:"nowrap"},
-  tabBtnActive:{color:colors.paper,borderBottom:`3px solid ${colors.amber}`},
+  tabBtnActive:{color:colors.amber,borderBottom:`3px solid ${colors.coral}`},
   main:{maxWidth:480,margin:"0 auto",padding:"20px 16px 0"},
-  card:{background:colors.matDeep,border:`1px solid ${colors.line}`,borderRadius:4,padding:18,marginBottom:18},
+  card:{background:colors.matDeep,border:`1px solid ${colors.line}`,borderRadius:10,boxShadow:"0 8px 24px rgba(0,0,0,0.25)",padding:18,marginBottom:18},
   cardTitle:{fontFamily:bebas,fontSize:20,letterSpacing:"0.05em",margin:"0 0 14px",color:colors.paper},
   bodyText:{fontSize:14,color:colors.paperDim,lineHeight:1.5,margin:"0 0 12px"},
   tipList:{margin:0,paddingLeft:18},
@@ -1152,12 +1154,12 @@ const s = {
   disclaimer:{fontSize:12,color:colors.paperDim,fontStyle:"italic",lineHeight:1.5},
   input:{width:"100%",background:colors.mat,border:`1px solid ${colors.line}`,borderRadius:3,color:colors.paper,fontFamily:mono,fontSize:16,padding:"11px 12px",marginBottom:12,boxSizing:"border-box"},
   inlineForm:{display:"flex",gap:8},
-  smallBtn:{background:colors.amber,color:colors.ink,border:"none",borderRadius:3,fontFamily:bebas,fontSize:16,letterSpacing:"0.05em",padding:"0 18px",cursor:"pointer",minHeight:44},
+  smallBtn:{background:colors.sunset,color:colors.ink,border:"none",borderRadius:3,fontFamily:bebas,fontSize:16,letterSpacing:"0.05em",padding:"0 18px",cursor:"pointer",minHeight:44},
   row3:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10},
   smallInputWrap:{display:"flex",flexDirection:"column"},
   miniLabel:{fontSize:11,textTransform:"uppercase",letterSpacing:"0.08em",color:colors.paperDim,marginBottom:6},
   hint:{fontSize:12,color:colors.sage,lineHeight:1.4,fontFamily:mono},
-  primaryBtn:{width:"100%",background:colors.amber,color:colors.ink,border:"none",borderRadius:3,fontFamily:bebas,fontSize:17,letterSpacing:"0.05em",padding:"13px 0",cursor:"pointer"},
+  primaryBtn:{width:"100%",background:colors.sunset,color:colors.ink,border:"none",borderRadius:3,fontFamily:bebas,fontSize:17,letterSpacing:"0.05em",padding:"13px 0",cursor:"pointer"},
   secondaryBtn:{flex:1,background:colors.coral,color:colors.paper,border:"none",borderRadius:3,fontFamily:bebas,fontSize:17,letterSpacing:"0.05em",padding:"13px 0",cursor:"pointer"},
   ghostBtn:{flex:1,background:"transparent",color:colors.paperDim,border:`1px solid ${colors.line}`,borderRadius:3,fontFamily:bebas,fontSize:17,letterSpacing:"0.05em",padding:"13px 0",cursor:"pointer"},
   sectionLabel:{fontFamily:bebas,fontSize:16,letterSpacing:"0.06em",color:colors.paperDim,margin:"0 0 10px"},
@@ -1188,7 +1190,7 @@ const s = {
   exItem:{display:"flex",justifyContent:"space-between",gap:10,fontSize:14,padding:"6px 0",borderBottom:`1px solid ${colors.line}`},
   exSetsReps:{fontFamily:mono,fontSize:12.5,color:colors.amber,whiteSpace:"nowrap"},
   dayActions:{display:"flex",gap:8,marginTop:14},
-  dayActionBtn:{flex:1,background:colors.amber,color:colors.ink,border:"none",borderRadius:3,fontFamily:bebas,fontSize:17,letterSpacing:"0.05em",padding:"12px 0",cursor:"pointer"},
+  dayActionBtn:{flex:1,background:colors.sunset,color:colors.ink,border:"none",borderRadius:3,fontFamily:bebas,fontSize:17,letterSpacing:"0.05em",padding:"12px 0",cursor:"pointer"},
   dayActionBtnAlt:{flex:1,background:"transparent",color:colors.paper,border:`1px solid ${colors.paperDim}`,borderRadius:3,fontFamily:bebas,fontSize:17,letterSpacing:"0.05em",padding:"12px 0",cursor:"pointer"},
   // PROGRESS
   verdict:{marginTop:14,border:"1px solid",borderRadius:4,padding:"10px 12px",fontSize:13.5,lineHeight:1.45},
@@ -1197,7 +1199,7 @@ const s = {
   chartHead:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,marginBottom:14,flexWrap:"wrap"},
   seg:{display:"inline-flex",border:`1px solid ${colors.line}`,borderRadius:20,overflow:"hidden"},
   segBtn:{background:"transparent",border:"none",color:colors.paperDim,fontFamily:bebas,fontSize:14,letterSpacing:"0.04em",padding:"6px 12px",cursor:"pointer"},
-  segBtnActive:{background:colors.amber,color:colors.ink},
+  segBtnActive:{background:colors.sunset,color:colors.ink},
   statRow3:{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:8,marginTop:14},
   mini:{display:"flex",flexDirection:"column",alignItems:"center",gap:2,background:colors.mat,border:`1px solid ${colors.line}`,borderRadius:4,padding:"8px 4px",textAlign:"center"},
   warmToggle:{width:"100%",display:"flex",justifyContent:"space-between",alignItems:"center",background:"transparent",border:`1px solid ${colors.line}`,borderRadius:3,color:colors.amber,fontFamily:bebas,fontSize:15,letterSpacing:"0.04em",padding:"9px 12px",cursor:"pointer",marginBottom:8},
@@ -1223,7 +1225,7 @@ const s = {
   modalBody:{flex:1,overflowY:"auto",padding:"0 18px 8px"},
   modalFooter:{display:"flex",gap:10,padding:"14px 18px max(24px, env(safe-area-inset-bottom))",borderTop:`1px solid ${colors.line}`},
   cancelBtn:{flex:1,background:"transparent",color:colors.paperDim,border:`1px solid ${colors.line}`,borderRadius:3,fontFamily:bebas,fontSize:16,letterSpacing:"0.04em",padding:"12px 0",cursor:"pointer"},
-  saveBtn:{flex:2,background:colors.amber,color:colors.ink,border:"none",borderRadius:3,fontFamily:bebas,fontSize:16,letterSpacing:"0.04em",padding:"12px 0",cursor:"pointer"},
+  saveBtn:{flex:2,background:colors.sunset,color:colors.ink,border:"none",borderRadius:3,fontFamily:bebas,fontSize:16,letterSpacing:"0.04em",padding:"12px 0",cursor:"pointer"},
   exBlock:{paddingBottom:16,marginBottom:16,borderBottom:`1px solid ${colors.line}`},
   exBlockHeader:{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:10,padding:"14px 0 4px"},
   exBlockName:{fontFamily:bebas,fontSize:17,letterSpacing:"0.04em",color:colors.paper},
@@ -1248,8 +1250,8 @@ const s = {
   sessionCardHeader:{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"14px 16px",cursor:"pointer"},
   sessionCardTitle:{fontFamily:bebas,fontSize:17,letterSpacing:"0.04em",color:colors.paper},
   sessionCardMeta:{display:"flex",gap:6,marginTop:5,flexWrap:"wrap"},
-  sportTag:{fontSize:11,background:"rgba(232,179,61,0.15)",color:colors.amber,padding:"2px 7px",borderRadius:10,fontFamily:mono},
-  rpeTag:{fontSize:11,background:"rgba(209,96,61,0.2)",color:colors.coral,padding:"2px 7px",borderRadius:10,fontFamily:mono},
+  sportTag:{fontSize:11,background:"rgba(255,138,61,0.16)",color:colors.amber,padding:"2px 7px",borderRadius:10,fontFamily:mono},
+  rpeTag:{fontSize:11,background:"rgba(255,61,139,0.18)",color:colors.coral,padding:"2px 7px",borderRadius:10,fontFamily:mono},
   expandChevron:{color:colors.paperDim,fontSize:13},
   sessionCardBody:{padding:"0 16px 16px",borderTop:`1px solid ${colors.line}`},
   logExBlock:{paddingTop:12},
@@ -1257,11 +1259,11 @@ const s = {
   logExPlanned:{fontSize:11,color:colors.sage,fontFamily:mono,fontWeight:"normal"},
   logSetsGrid:{display:"flex",flexDirection:"column"},
   logSetRow:{display:"grid",gridTemplateColumns:"26px 1fr 1fr 24px",gap:6,padding:"5px 0",borderBottom:`1px solid ${colors.line}`},
-  logSetDone:{background:"rgba(140,154,136,0.08)"},
+  logSetDone:{background:"rgba(34,211,197,0.08)"},
   logCell:{fontSize:13,fontFamily:mono,color:colors.paper},
   sessionNotes:{marginTop:12,fontSize:13,color:colors.paperDim,fontStyle:"italic",lineHeight:1.5},
   sessionNotesLabel:{color:colors.amber,fontStyle:"normal",fontWeight:600},
-  deleteBtn:{marginTop:12,background:"transparent",border:`1px solid rgba(209,96,61,0.3)`,borderRadius:3,color:colors.coral,fontFamily:mono,fontSize:12,padding:"8px 12px",cursor:"pointer"},
+  deleteBtn:{marginTop:12,background:"transparent",border:`1px solid rgba(255,61,139,0.35)`,borderRadius:3,color:colors.coral,fontFamily:mono,fontSize:12,padding:"8px 12px",cursor:"pointer"},
   // TIMER
   timerCard:{background:colors.matDeep,border:`1px solid ${colors.line}`,borderRadius:4,padding:22,marginBottom:18,display:"flex",flexDirection:"column",alignItems:"center"},
   timerStatusRow:{width:"100%",display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10},
@@ -1281,7 +1283,7 @@ const s = {
 const css = `
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;700&display=swap');
 *{box-sizing:border-box;}
-body{margin:0;background:${colors.mat};}
+body{margin:0;background:${colors.mat} radial-gradient(120% 60% at 50% 0%,#3A1450 0%,${colors.mat} 60%) no-repeat;background-attachment:fixed;}
 input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid ${colors.amber};outline-offset:1px;}
 button{transition:opacity 0.15s ease;-webkit-tap-highlight-color:transparent;}
 button:hover{opacity:0.88;}
