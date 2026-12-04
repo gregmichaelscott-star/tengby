@@ -11,6 +11,7 @@ const K = {
   start:    "tengby:jb:start",
   deload:   "tengby:jb:last-deload",
   travel:   "tengby:jb:travel",
+  unit:     "tengby:jb:unit",       // "lb" | "kg" — display/entry unit
 };
 
 const load = (k, fb) => { try { const r = localStorage.getItem(k); return r ? JSON.parse(r) : fb; } catch { return fb; } };
@@ -158,8 +159,19 @@ function WarmupList({ id, compact }) {
   );
 }
 
+// ── weight units ─────────────────────────────────────────────────
+// Lifts keep the unit they were logged in; body weight is stored in lb.
+// UNIT is the display/entry unit picked in the header (set by the app on each render).
+const KG_LB = 2.20462;
+let UNIT = load(K.unit, "lb");
+const toUnit = (w, from = "lb") => from === UNIT ? w : from === "kg" ? w * KG_LB : w / KG_LB;
+const fromLb = lb => UNIT === "kg" ? lb / KG_LB : lb;
+const toLbFromUnit = v => UNIT === "kg" ? v * KG_LB : v;
+const plateStep = () => UNIT === "kg" ? 2.5 : 5;
+const showW = (w, from) => { const n = num(w); return n === null ? w : `${r1(toUnit(n, from || "lb"))}`; };
+
 // ── progress maths ───────────────────────────────────────────────
-const toLb = (w, unit) => unit === "kg" ? w * 2.20462 : w;
+const toLb = (w, unit) => unit === "kg" ? w * KG_LB : w;
 // Epley estimate; only trusted up to ~12 reps
 const e1rm = (w, reps) => reps <= 1 ? w : w * (1 + Math.min(reps, 12) / 30);
 
@@ -178,11 +190,15 @@ function suggestion(sessions, ex) {
   const [, top] = repRange(ex.reps);
   if (!last) return { text: "First time: pick a weight you could do for 2 more reps.", weight: "" };
   const sets = last.ex.sets.filter(st => num(st.reps) !== null);
-  const weights = sets.map(st => num(st.weight)).filter(w => w !== null);
-  const topW = weights.length ? Math.max(...weights) : null;
-  const unit = last.ex.sets[0]?.unit || "lb";
-  const best = sets.reduce((b, st) => (num(st.weight) ?? 0) >= (num(b?.weight) ?? -1) ? st : b, null);
-  const lastTxt = best ? `${best.weight || "BW"}${best.weight ? " " + unit : ""} × ${best.reps}` : "—";
+  const unit = UNIT;
+  const lastUnit = last.ex.sets[0]?.unit || "lb";
+  const inU = st => { const w = num(st.weight); return w === null ? null : toUnit(w, st.unit || lastUnit); };
+  const weights = sets.map(inU).filter(w => w !== null);
+  // converted weights snap to the nearest small plate pair
+  const snap = x => lastUnit === unit ? r1(x) : r1(Math.round(x / (unit === "kg" ? 1.25 : 2.5)) * (unit === "kg" ? 1.25 : 2.5));
+  const topW = weights.length ? snap(Math.max(...weights)) : null;
+  const best = sets.reduce((b, st) => (inU(st) ?? 0) >= (b ? inU(b) ?? -1 : -1) ? st : b, null);
+  const lastTxt = best ? `${num(best.weight) !== null ? snap(inU(best)) + " " + unit : "BW"} × ${best.reps}` : "—";
   const allTop = top && sets.length >= ex.sets && sets.every(st => num(st.reps) >= top);
   if (allTop && ex.inc && topW !== null) {
     const inc = unit === "kg" ? (ex.inc >= 10 ? 5 : 2.5) : ex.inc;
@@ -198,6 +214,8 @@ export default function Tengby() {
   const [sessions, setSessions]   = usePersist(K.sessions, []);
   const [weighins, setWeighins]   = usePersist(K.weighins, {});
   const [waist, setWaist]         = usePersist(K.waist, {});
+  const [unit, setUnit]           = usePersist(K.unit, "lb");
+  UNIT = unit;
   const [food, setFood]           = usePersist(K.food, {});
   const [start]                   = usePersist(K.start, todayKey);
   const [lastDeload, setLastDeload] = usePersist(K.deload, null);
@@ -222,7 +240,12 @@ export default function Tengby() {
       <header style={s.header}>
         <div style={s.headerInner}>
           <h1 style={s.wordmark}>TENGBY</h1>
-          <span style={s.dateChip}>{prettyDate(todayKey())}</span>
+          <div style={{display:"flex",alignItems:"center",gap:10}}>
+            <span style={s.dateChip}>{prettyDate(todayKey())}</span>
+            <div style={s.unitToggle} role="group" aria-label="Weight units">
+              {["lb","kg"].map(u => <button key={u} onClick={() => setUnit(u)} style={{...s.unitToggleBtn, ...(unit===u ? s.unitToggleOn : {})}}>{u}</button>)}
+            </div>
+          </div>
         </div>
         <div style={s.sportSwitch}>
           {[[false,"Home gym"],[true,"Travel mode"]].map(([v,label]) => (
@@ -236,7 +259,7 @@ export default function Tengby() {
         </nav>
       </header>
 
-      <main style={s.main}>
+      <main style={s.main} key={unit}>
         {tab === "today"    && <TodayTab nextId={nextId} plan={plan}sessions={sessions} travel={travel} daysSinceDeload={daysSinceDeload} start={start} weighins={weighins} food={food} openLog={openLog} goTab={setTab} />}
         {tab === "plan"     && <PlanTab openLog={openLog} />}
         {tab === "log"      && <LogTab sessions={sessions} deleteSession={deleteSession} />}
@@ -271,7 +294,7 @@ function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weig
       <div style={s.statRow}>
         <Stat label="Week" value={weekNo} />
         <Stat label="Sessions / 7d" value={`${thisWeek}/${travel ? 3 : 4}`} />
-        <Stat label="Weighed today" value={weighins[today] ? `${weighins[today]}` : "—"} onClick={() => goTab("progress")} />
+        <Stat label={`Weighed today (${UNIT})`} value={weighins[today] ? `${r1(fromLb(weighins[today]))}` : "—"} onClick={() => goTab("progress")} />
         <Stat label="Food checks" value={foodDone} onClick={() => goTab("food")} />
       </div>
 
@@ -362,8 +385,8 @@ function LogModal({ session, deload, history, onSave, onClose }) {
   const [exData, setExData] = useState(() => session.exercises.map(ex => {
     const sug = suggestion(history, ex);
     const n = deload ? Math.max(1, Math.ceil(ex.sets / 2)) : ex.sets;
-    const w = deload && num(sug.weight) ? String(Math.round(num(sug.weight) * 0.7 / 5) * 5) : sug.weight;
-    return { ...ex, hint: sug.text, loggedSets: Array.from({ length: n }, () => ({ reps: "", weight: w, unit: sug.unit || "lb", done: false })) };
+    const w = deload && num(sug.weight) ? String(Math.round(num(sug.weight) * 0.7 / plateStep()) * plateStep()) : sug.weight;
+    return { ...ex, hint: sug.text, loggedSets: Array.from({ length: n }, () => ({ reps: "", weight: w, unit: UNIT, done: false })) };
   }));
   const [notes, setNotes] = useState("");
   const [rpe, setRpe] = useState("");
@@ -394,7 +417,7 @@ function LogModal({ session, deload, history, onSave, onClose }) {
   };
 
   const addSet = ei => setExData(prev => prev.map((ex, i) => i !== ei ? ex : {
-    ...ex, loggedSets: [...ex.loggedSets, { reps: "", weight: ex.loggedSets[ex.loggedSets.length - 1]?.weight || "", unit: ex.loggedSets[ex.loggedSets.length - 1]?.unit || "lb", done: false }]
+    ...ex, loggedSets: [...ex.loggedSets, { reps: "", weight: ex.loggedSets[ex.loggedSets.length - 1]?.weight || "", unit: UNIT, done: false }]
   }));
   const removeSet = (ei, si) => setExData(prev => prev.map((ex, i) => i !== ei ? ex : ({ ...ex, loggedSets: ex.loggedSets.filter((_, j) => j !== si) })));
 
@@ -442,7 +465,7 @@ function LogModal({ session, deload, history, onSave, onClose }) {
                 <span style={s.exBlockPlanned}>{ex.sets} × {ex.reps}{ex.rest ? ` · ${ex.rest}s` : ""}</span>
               </div>
               <div style={s.hint}>{ex.note ? ex.note + ". " : ""}{ex.hint}</div>
-              {ex.ramp && <div style={{...s.hint, color: colors.paperDim, marginTop: 4}}>Ramp-up{ex.ramp === "db" ? " (per DB)" : ""}: {rampSets(ex.loggedSets[0]?.weight, ex.loggedSets[0]?.unit || "lb", ex.ramp)}</div>}
+              {ex.ramp && <div style={{...s.hint, color: colors.paperDim, marginTop: 4}}>Ramp-up{ex.ramp === "db" ? " (per DB)" : ""}: {rampSets(ex.loggedSets[0]?.weight, UNIT, ex.ramp)}</div>}
               <div style={s.setGrid}>
                 <div style={s.setGridHeader}><span>Set</span><span>Reps</span><span>Weight</span><span></span><span>✓</span><span></span></div>
                 {ex.loggedSets.map((st, si) => (
@@ -450,7 +473,7 @@ function LogModal({ session, deload, history, onSave, onClose }) {
                     <span style={s.setNum}>{si + 1}</span>
                     <input style={s.setInput} placeholder={ex.reps} value={st.reps} inputMode="numeric" onChange={e => updateSet(ei, si, "reps", e.target.value)} />
                     <input style={s.setInput} placeholder="0" value={st.weight} inputMode="decimal" onChange={e => updateSet(ei, si, "weight", e.target.value)} />
-                    <select style={s.unitSel} value={st.unit} onChange={e => updateSet(ei, si, "unit", e.target.value)}><option>lb</option><option>kg</option></select>
+                    <span style={{...s.unitSel, textAlign:"center"}}>{UNIT}</span>
                     <button style={{...s.doneBtn, ...(st.done ? s.doneBtnActive : {})}} onClick={() => toggleSetDone(ei, si)} aria-label="Set done">{st.done ? "✓" : "○"}</button>
                     <button style={s.removeSetBtn} onClick={() => removeSet(ei, si)} aria-label="Remove set">✕</button>
                   </div>
@@ -484,7 +507,7 @@ function PlanTab({ openLog }) {
   const [open, setOpen] = useState(null);
   return (
     <div>
-      <div style={s.programIntro}>Goal: about 10–12% body fat on a thick, athletic frame. Cut at 1–2 lb a week for months 1–6, slow to 0.5–1 lb a week until abs show, then lean gain.</div>
+      <div style={s.programIntro}>Goal: about 10–12% body fat on a thick, athletic frame. Cut at {UNIT === "kg" ? "0.5–1 kg" : "1–2 lb"} a week for months 1–6, slow to {UNIT === "kg" ? "0.25–0.5 kg" : "0.5–1 lb"} a week until abs show, then lean gain.</div>
 
       <section style={s.card}>
         <h2 style={s.cardTitle}>Weekly split</h2>
@@ -544,7 +567,7 @@ function PlanTab({ openLog }) {
       <section style={s.card}>
         <h2 style={s.cardTitle}>Progression</h2>
         <ul style={s.tipList}>
-          <li style={s.tipItem}>Double progression: hit the top of the rep range on every set, then add 5 lb (upper) or 10 lb (lower). The app flags it.</li>
+          <li style={s.tipItem}>Double progression: hit the top of the rep range on every set, then add {UNIT === "kg" ? "2.5 kg (upper) or 5 kg (lower)" : "5 lb (upper) or 10 lb (lower)"}. The app flags it.</li>
           <li style={s.tipItem}>Finish most sets with 1–2 reps in the tank; push isolation work closer to failure.</li>
           <li style={s.tipItem}>On a cut, holding strength is a win. Falling strength = more protein or a smaller deficit.</li>
           <li style={s.tipItem}>Deload every 6–8 weeks: half the sets, lighter weight. A trip can be the deload.</li>
@@ -589,14 +612,14 @@ function LogTab({ sessions, deleteSession }) {
           <h2 style={s.sectionLabel}>{date === todayKey() ? "Today" : prettyDate(date)}</h2>
           {sessions.filter(x => x.date === date).map(session => {
             const isExp = expanded[session.id];
-            const vol = session.exercises.reduce((t, ex) => t + ex.sets.reduce((a, st) => a + (num(st.weight) || 0) * (num(st.reps) || 0), 0), 0);
+            const vol = session.exercises.reduce((t, ex) => t + ex.sets.reduce((a, st) => a + toLb(num(st.weight) || 0, st.unit) * (num(st.reps) || 0), 0), 0);
             return (
               <div key={session.id} style={s.sessionCard}>
                 <div style={s.sessionCardHeader} onClick={() => toggle(session.id)}>
                   <div>
                     <div style={s.sessionCardTitle}>{session.dayLabel}</div>
                     <div style={s.sessionCardMeta}>
-                      {vol > 0 && <span style={s.sportTag}>{Math.round(vol).toLocaleString()} total volume</span>}
+                      {vol > 0 && <span style={s.sportTag}>{Math.round(fromLb(vol)).toLocaleString()} {UNIT} volume</span>}
                       {session.rpe && <span style={s.rpeTag}>RPE {session.rpe}</span>}
                     </div>
                   </div>
@@ -611,7 +634,7 @@ function LogTab({ sessions, deleteSession }) {
                           {ex.sets.map((st, si) => (
                             <div key={si} style={{ ...s.logSetRow, ...(st.done ? s.logSetDone : {}) }}>
                               <span style={s.setNum}>{si + 1}</span>
-                              <span style={s.logCell}>{st.weight ? `${st.weight} ${st.unit}` : "BW"}</span>
+                              <span style={s.logCell}>{st.weight ? `${showW(st.weight, st.unit)} ${UNIT}` : "BW"}</span>
                               <span style={s.logCell}>× {st.reps || "—"}</span>
                               <span style={s.logCell}>{st.done ? "✓" : ""}</span>
                             </div>
@@ -642,20 +665,20 @@ function weekStart(k) { const d = keyToDate(k); const off = (d.getDay() + 6) % 7
 
 function ProgressTab({ weighins, setWeighins, waist, setWaist, sessions }) {
   const today = todayKey();
-  const [w, setW] = useState(weighins[today] ? String(weighins[today]) : "");
+  const [w, setW] = useState(weighins[today] ? String(r1(fromLb(weighins[today]))) : "");
   const [wa, setWa] = useState("");
   const [saved, setSaved] = useState("");
   const [wView, setWView] = useState("weekly");
 
-  const daily = useMemo(() => Object.entries(weighins).sort(([a], [b]) => a < b ? -1 : 1).map(([date, v]) => ({ x: date, y: v })), [weighins]);
+  const daily = useMemo(() => Object.entries(weighins).sort(([a], [b]) => a < b ? -1 : 1).map(([date, v]) => ({ x: date, y: r1(fromLb(v)) })), [weighins]);
   const weeks = useMemo(() => {
     const m = {};
     for (const [k, v] of Object.entries(weighins)) { const ws = weekStart(k); (m[ws] = m[ws] || []).push(v); }
-    return Object.keys(m).sort().map(ws => ({ week: ws, avg: r1(avg(m[ws])), n: m[ws].length }));
+    return Object.keys(m).sort().map(ws => ({ week: ws, avg: r1(fromLb(avg(m[ws]))), n: m[ws].length }));
   }, [weighins]);
   const waistList = useMemo(() => Object.entries(waist).sort(([a], [b]) => a < b ? -1 : 1).map(([date, v]) => ({ date, v })), [waist]);
 
-  const saveWeight = () => { const n = num(w); if (n === null || n < 60 || n > 600) return; setWeighins(p => ({ ...p, [today]: n })); setSaved("Weight saved"); };
+  const saveWeight = () => { const n = num(w); if (n === null) return; const lb = Math.round(toLbFromUnit(n) * 100) / 100; if (lb < 60 || lb > 600) return; setWeighins(p => ({ ...p, [today]: lb })); setSaved("Weight saved"); };
   const saveWaist = () => { const n = num(wa); if (n === null || n < 15 || n > 80) return; setWaist(p => ({ ...p, [today]: n })); setWa(""); setSaved("Waist saved"); };
 
   // adjustment rule: compare the latest complete-ish week to two weeks before
@@ -665,10 +688,11 @@ function ProgressTab({ weighins, setWeighins, waist, setWaist, sessions }) {
   const oldWaist = lastWaist ? [...waistList].reverse().find(x => daysBetween(x.date, lastWaist.date) >= 14) : null;
   const waistDown = lastWaist && oldWaist ? lastWaist.v < oldWaist.v : null;
   let verdict = null;
+  const rateLb = rate === null ? null : toLbFromUnit(rate); // thresholds below are in lb/week
   if (rate !== null) {
-    if (rate > 2.5) verdict = { c: colors.coral, t: `Losing ${rate} lb/week — too fast. Add 1 cupped hand of carbs to one meal a day.` };
-    else if (rate >= 1) verdict = { c: colors.sage, t: `Losing ${rate} lb/week. On target — change nothing.` };
-    else if (rate >= 0.5) verdict = { c: colors.amber, t: `Losing ${rate} lb/week. Fine for the finish phase; in months 1–6 consider trimming carbs slightly.` };
+    if (rateLb > 2.5) verdict = { c: colors.coral, t: `Losing ${rate} ${UNIT}/week — too fast. Add 1 cupped hand of carbs to one meal a day.` };
+    else if (rateLb >= 1) verdict = { c: colors.sage, t: `Losing ${rate} ${UNIT}/week. On target — change nothing.` };
+    else if (rateLb >= 0.5) verdict = { c: colors.amber, t: `Losing ${rate} ${UNIT}/week. Fine for the finish phase; in months 1–6 consider trimming carbs slightly.` };
     else if (waistDown) verdict = { c: colors.sage, t: "Weight steady but waist shrinking — recomp is working. Change nothing." };
     else verdict = { c: colors.coral, t: "Stalled for 2 weeks. Cut 1 cupped hand of carbs from one meal a day, or add 2,000 daily steps." };
   }
@@ -678,7 +702,7 @@ function ProgressTab({ weighins, setWeighins, waist, setWaist, sessions }) {
       <section style={s.card}>
         <h2 style={s.cardTitle}>Today's weigh-in</h2>
         <div style={s.inlineForm}>
-          <input style={{...s.input, marginBottom: 0}} inputMode="decimal" placeholder="lb, first thing" value={w} onChange={e => { setW(e.target.value); setSaved(""); }} />
+          <input style={{...s.input, marginBottom: 0}} inputMode="decimal" placeholder={`${UNIT}, first thing`} value={w} onChange={e => { setW(e.target.value); setSaved(""); }} />
           <button style={s.smallBtn} onClick={saveWeight}>Save</button>
         </div>
         <div style={{...s.inlineForm, marginTop: 10}}>
@@ -695,11 +719,11 @@ function ProgressTab({ weighins, setWeighins, waist, setWaist, sessions }) {
         </div>
         {wView === "weekly"
           ? (weeks.length < 2
-              ? <p style={s.bodyText}>Weigh in daily. The weekly chart starts once you have two weeks of data{weeks.length ? ` (this week so far: ${weeks[weeks.length - 1].avg} lb)` : ""}. Switch to Daily to see every weigh-in.</p>
-              : <><LineChart points={weeks.map(x => ({ x: x.week, y: x.avg }))} unit="lb" color={colors.amber} /><ChangeLine pts={weeks.map(x => ({ x: x.week, y: x.avg }))} unit="lb" lowerIsBetter /></>)
+              ? <p style={s.bodyText}>Weigh in daily. The weekly chart starts once you have two weeks of data{weeks.length ? ` (this week so far: ${weeks[weeks.length - 1].avg} ${UNIT})` : ""}. Switch to Daily to see every weigh-in.</p>
+              : <><LineChart points={weeks.map(x => ({ x: x.week, y: x.avg }))} unit={UNIT} color={colors.amber} /><ChangeLine pts={weeks.map(x => ({ x: x.week, y: x.avg }))} unit={UNIT} lowerIsBetter /></>)
           : (daily.length < 2
-              ? <p style={s.bodyText}>Two weigh-ins needed for a chart.{daily.length ? ` Latest: ${daily[0].y} lb.` : ""}</p>
-              : <><LineChart points={daily} unit="lb" color={colors.amber} /><ChangeLine pts={daily} unit="lb" lowerIsBetter /></>)}
+              ? <p style={s.bodyText}>Two weigh-ins needed for a chart.{daily.length ? ` Latest: ${daily[daily.length - 1].y} ${UNIT}.` : ""}</p>
+              : <><LineChart points={daily} unit={UNIT} color={colors.amber} /><ChangeLine pts={daily} unit={UNIT} lowerIsBetter /></>)}
         {verdict && <div style={{...s.verdict, borderColor: verdict.c, color: verdict.c}}>{verdict.t}</div>}
       </section>
 
@@ -754,11 +778,11 @@ function exerciseHistory(sessions, name) {
       if (w === null || r === null || r <= 0) continue;
       const lb = toLb(w, st.unit);
       vol += lb * r;
-      if (top === null || lb > top) { top = lb; best = `${st.weight} ${st.unit} × ${r}`; }
+      if (top === null || lb > top) { top = lb; best = `${r1(toUnit(w, st.unit || "lb"))} ${UNIT} × ${r}`; }
       const e = e1rm(lb, r);
       if (est === null || e > est) est = e;
     }
-    if (top !== null) out.push({ date: sess.date, top: r1(top), e1rm: Math.round(est), vol: Math.round(vol), best });
+    if (top !== null) out.push({ date: sess.date, top: r1(fromLb(top)), e1rm: Math.round(fromLb(est)), vol: Math.round(fromLb(vol)), best });
   }
   return out;
 }
@@ -796,7 +820,7 @@ function ExerciseProgress({ sessions }) {
             <Seg value={metric} onChange={setMetric} options={[["e1rm","Est. 1RM"],["top","Top weight"],["vol","Volume"]]} />
             <div style={{...s.hint, color: colors.paperDim, margin: "10px 0"}}>{metricHelp[metric]}</div>
             {pts.length > 1
-              ? <><LineChart points={pts} unit="lb" color={colors.paper} /><ChangeLine pts={pts} unit="lb" /></>
+              ? <><LineChart points={pts} unit={UNIT} color={colors.paper} /><ChangeLine pts={pts} unit={UNIT} /></>
               : <p style={{...s.bodyText, margin: 0}}>One session logged so far — the chart appears after the next one.</p>}
             <div style={s.statRow3}>
               <Mini label="Sessions" value={hist.length} />
@@ -841,8 +865,8 @@ function VolumeProgress({ sessions }) {
       {weeks.length === 0
         ? <p style={{...s.bodyText, margin: 0}}>Total weight × reps per week. Shows up once you've logged a session.</p>
         : <>
-            <BarChart bars={weeks.map(w => ({ x: w.week, y: Math.round(w[view]), n: w.n }))} color={view === "lower" ? colors.sage : colors.amber} />
-            <div style={{...s.hint, color: colors.paperDim, marginTop: 8}}>Last 12 weeks, lb, deloads excluded. On a cut, holding volume steady is a win.</div>
+            <BarChart bars={weeks.map(w => ({ x: w.week, y: Math.round(fromLb(w[view])), n: w.n }))} color={view === "lower" ? colors.sage : colors.amber} />
+            <div style={{...s.hint, color: colors.paperDim, marginTop: 8}}>Last 12 weeks, {UNIT}, deloads excluded. On a cut, holding volume steady is a win.</div>
           </>}
     </section>
   );
@@ -855,7 +879,7 @@ function BarChart({ bars, color }) {
   const Y = v => P.t + (1 - v / hi) * (H - P.t - P.b);
   const k = v => v >= 1000 ? `${Math.round(v / 1000)}k` : String(v);
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label={`Weekly volume, latest ${bars[bars.length - 1].y} lb`}>
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label={`Weekly volume, latest ${bars[bars.length - 1].y} ${UNIT}`}>
       {[hi, hi / 2].map((v, i) => (
         <g key={i}>
           <line x1={P.l} x2={W - P.r} y1={Y(v)} y2={Y(v)} stroke={colors.line} />
@@ -868,7 +892,7 @@ function BarChart({ bars, color }) {
         return (
           <g key={b.x}>
             <rect x={x} y={Y(b.y)} width={bw} height={Math.max(0, Y(0) - Y(b.y))} rx="2" fill={color} opacity={last ? 1 : 0.55}>
-              <title>{`Week of ${shortDate(b.x)}: ${b.y.toLocaleString()} lb, ${b.n} session${b.n === 1 ? "" : "s"}`}</title>
+              <title>{`Week of ${shortDate(b.x)}: ${b.y.toLocaleString()} ${UNIT}, ${b.n} session${b.n === 1 ? "" : "s"}`}</title>
             </rect>
             {last && <text x={x + bw / 2} y={Y(b.y) - 4} textAnchor="middle" style={s.axisText}>{k(b.y)}</text>}
           </g>
@@ -1136,9 +1160,12 @@ const mono = "'JetBrains Mono',monospace";
 const s = {
   app:{minHeight:"100vh",background:"transparent",color:colors.paper,fontFamily:"'Inter',sans-serif",paddingBottom:48},
   header:{position:"sticky",top:0,zIndex:5,background:"linear-gradient(180deg,#2A1247 0%,#1E1135 100%)",borderBottom:"2px solid transparent",borderImage:`${colors.sunset} 1`,paddingTop:"max(18px, env(safe-area-inset-top))"},
-  headerInner:{display:"flex",alignItems:"baseline",justifyContent:"space-between",padding:"0 20px"},
+  headerInner:{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 20px"},
   wordmark:{fontFamily:bebas,fontSize:34,letterSpacing:"0.08em",margin:0,fontStyle:"italic",background:colors.sunset,WebkitBackgroundClip:"text",backgroundClip:"text",color:"transparent",textShadow:"0 0 18px rgba(255,61,139,0.35)"},
   dateChip:{fontFamily:mono,fontSize:12,color:colors.sage,letterSpacing:"0.04em"},
+  unitToggle:{display:"inline-flex",background:colors.mat,border:`1px solid ${colors.line}`,borderRadius:20,padding:2},
+  unitToggleBtn:{background:"transparent",border:"none",borderRadius:20,color:colors.paperDim,fontFamily:mono,fontSize:12,fontWeight:700,padding:"5px 10px",cursor:"pointer"},
+  unitToggleOn:{background:colors.sunset,color:colors.ink},
   sportSwitch:{display:"flex",gap:8,padding:"12px 20px 0"},
   sportBtn:{flex:1,background:colors.mat,border:`1px solid ${colors.line}`,borderRadius:20,color:colors.paperDim,fontFamily:bebas,fontSize:15,letterSpacing:"0.04em",padding:"9px 0",cursor:"pointer",minHeight:40},
   sportBtnActive:{background:colors.sunset,color:colors.ink,border:"1px solid transparent"},
