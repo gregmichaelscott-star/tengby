@@ -304,6 +304,11 @@ function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weig
   const deloadDue = !travel && daysSinceDeload >= 42;
   const foodToday = food[today];
   const foodDone = foodToday ? Object.values(foodToday.checks || {}).filter(Boolean).length : 0;
+  const finished = doneToday.length > 0;
+  const tmr = WEEK[(new Date().getDay() + 1) % 7];
+  const tmrSess = travel ? SESSIONS.travel : tmr.session ? SESSIONS[tmr.session] : null;
+  const tmrLabel = tmrSess ? tmrSess.label : tmr.label === "Rest" ? "Rest and relaxation" : tmr.label;
+  const doneSets = doneToday.reduce((t, x) => t + x.exercises.reduce((a, ex) => a + ex.sets.filter(st => st.done).length, 0), 0);
 
   return (
     <div>
@@ -321,11 +326,28 @@ function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weig
         </section>
       )}
 
-      {doneToday.length > 0 && (
-        <div style={s.doneNote}>✓ Logged today: {doneToday.map(x => x.dayLabel).join(", ")}</div>
-      )}
+      {finished && <>
+        <section style={{...s.card, ...s.doneCard}}>
+          <h2 style={s.doneTitle}>Done &amp; Dusted</h2>
+          {doneToday.map(x => <div key={x.id} style={s.doneSess}>✓ {x.dayLabel}</div>)}
+          {doneSets > 0 && <div style={{...s.hint, color: colors.paperDim, marginTop: 6}}>{doneSets} set{doneSets === 1 ? "" : "s"} ticked off. Eat, sleep, recover.</div>}
+        </section>
+        <section style={s.card}>
+          <div style={s.miniLabel}>Up next · {tmr.d}{travel ? " · travel" : ""}</div>
+          <h2 style={{...s.cardTitle, fontSize: 28, margin: "2px 0 10px", color: tmrSess ? colors.amber : colors.sage}}>{tmrLabel}</h2>
+          {tmrSess
+            ? <ExerciseList exercises={tmrSess.exercises} sessions={sessions} />
+            : <p style={{...s.bodyText, margin: 0}}>{tmr.note}</p>}
+          <div style={s.pickRow}>
+            <span style={s.miniLabel}>Train anyway:</span>
+            {ROTATION.map(id => (
+              <button key={id} style={s.chipBtn} onClick={() => openLog(id)}>{SESSIONS[id].short}</button>
+            ))}
+          </div>
+        </section>
+      </>}
 
-      {!sess && (
+      {!finished && !sess && (
         <section style={s.card}>
           <div style={s.miniLabel}>Today · {plan.d}</div>
           <h2 style={{...s.cardTitle, fontSize: 28, margin: "2px 0 10px", color: colors.sage}}>{plan.label}</h2>
@@ -339,27 +361,14 @@ function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weig
         </section>
       )}
 
-      {sess && <section style={s.card}>
+      {!finished && sess && <section style={s.card}>
         <div style={s.miniLabel}>{travel ? "Travel session" : `Today · ${plan.d}`}</div>
         <h2 style={{...s.cardTitle, fontSize: 28, margin: "2px 0 12px", color: colors.amber}}>{sess.label}</h2>
         <button style={s.warmToggle} onClick={() => setShowWarm(v => !v)}>
           <span>Warm-up · ~8 min</span><span style={{color: colors.paperDim}}>{showWarm ? "▲" : "▼"}</span>
         </button>
         {showWarm && <div style={{padding: "2px 0 10px"}}><WarmupList id={nextId} compact /><div style={{...s.hint, marginTop: 6}}>Then ramp-up sets on the first big lift — the app works them out when you start.</div></div>}
-        <ul style={s.exList}>
-          {sess.exercises.map((ex, i) => {
-            const sug = suggestion(sessions, ex);
-            return (
-              <li key={i} style={{...s.exItem, flexDirection: "column", gap: 3, padding: "9px 0"}}>
-                <div style={{display: "flex", justifyContent: "space-between", gap: 10}}>
-                  <span>{ex.name}</span>
-                  <span style={s.exSetsReps}>{ex.sets} × {ex.reps}</span>
-                </div>
-                <span style={{...s.hint, color: sug.up ? colors.amber : colors.sage}}>{sug.up ? "▲ " : ""}{sug.text}</span>
-              </li>
-            );
-          })}
-        </ul>
+        <ExerciseList exercises={sess.exercises} sessions={sessions} />
         <div style={s.dayActions}>
           <button style={s.dayActionBtn} onClick={() => openLog(nextId)}>Start session</button>
           {deloadDue && <button style={s.dayActionBtnAlt} onClick={() => openLog(nextId, true)}>Log as deload</button>}
@@ -384,6 +393,25 @@ function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weig
         </ul>
       </section>
     </div>
+  );
+}
+
+function ExerciseList({ exercises, sessions }) {
+  return (
+    <ul style={s.exList}>
+      {exercises.map((ex, i) => {
+        const sug = suggestion(sessions, ex);
+        return (
+          <li key={i} style={{...s.exItem, flexDirection: "column", gap: 3, padding: "9px 0"}}>
+            <div style={{display: "flex", justifyContent: "space-between", gap: 10}}>
+              <span>{ex.name}</span>
+              <span style={s.exSetsReps}>{ex.sets} × {ex.reps}</span>
+            </div>
+            <span style={{...s.hint, color: sug.up ? colors.amber : colors.sage}}>{sug.up ? "▲ " : ""}{sug.text}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -1268,6 +1296,9 @@ const s = {
   stat:{display:"flex",flexDirection:"column",alignItems:"center",gap:2,background:colors.matDeep,border:`1px solid ${colors.line}`,borderRadius:4,padding:"10px 4px",cursor:"pointer",color:colors.paper},
   statValue:{fontFamily:mono,fontSize:17,fontWeight:700,color:colors.paper},
   statLabel:{fontSize:10,color:colors.paperDim,textTransform:"uppercase",letterSpacing:"0.06em",textAlign:"center"},
+  doneCard:{textAlign:"center",padding:"22px 18px",background:"linear-gradient(160deg,#3A1450 0%,#1E1135 70%)",borderColor:"rgba(255,61,139,0.45)"},
+  doneTitle:{fontFamily:bebas,fontSize:44,letterSpacing:"0.06em",fontStyle:"italic",margin:"0 0 6px",lineHeight:1,background:colors.sunset,WebkitBackgroundClip:"text",backgroundClip:"text",color:"transparent"},
+  doneSess:{fontFamily:bebas,fontSize:18,letterSpacing:"0.05em",color:colors.sage},
   doneNote:{fontSize:13,color:colors.sage,marginBottom:14,fontFamily:mono},
   pickRow:{display:"flex",alignItems:"center",gap:8,marginTop:14,flexWrap:"wrap"},
   chipBtn:{background:"transparent",border:`1px solid ${colors.line}`,borderRadius:20,color:colors.paper,fontFamily:bebas,fontSize:14,letterSpacing:"0.04em",padding:"7px 14px",cursor:"pointer"},
