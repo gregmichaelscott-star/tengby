@@ -217,7 +217,7 @@ export default function Tengby() {
   const [unit, setUnit]           = usePersist(K.unit, "lb");
   UNIT = unit;
   const [food, setFood]           = usePersist(K.food, {});
-  const [start]                   = usePersist(K.start, todayKey);
+  const [start, setStart]         = usePersist(K.start, todayKey);
   const [lastDeload, setLastDeload] = usePersist(K.deload, null);
   const [travel, setTravel]       = usePersist(K.travel, false);
   const [logModal, setLogModal]   = useState(null); // { sessionId, deload }
@@ -230,6 +230,22 @@ export default function Tengby() {
 
   const saveSession = data => { setSessions(prev => [data, ...prev]); if (data.deload) setLastDeload(todayKey()); setLogModal(null); setTab("log"); };
   const deleteSession = id => setSessions(prev => prev.filter(s => s.id !== id));
+
+  // Backup = a JSON file with everything. Restore only ADDS: it never removes or overwrites what's already here.
+  const backupData = { sessions, weighins, waist, food, start, lastDeload };
+  const restoreBackup = d => {
+    const curIds = new Set(sessions.map(x => x.id));
+    const newSessions = (Array.isArray(d.sessions) ? d.sessions : []).filter(x => x && x.id && x.date && Array.isArray(x.exercises) && !curIds.has(x.id));
+    const newKeys = (cur, bak) => Object.keys(bak && typeof bak === "object" ? bak : {}).filter(k => !(k in cur));
+    const nW = newKeys(weighins, d.weighins), nWa = newKeys(waist, d.waist), nF = newKeys(food, d.food);
+    if (newSessions.length) setSessions(prev => [...prev, ...newSessions].sort((a, b) => a.date !== b.date ? (a.date < b.date ? 1 : -1) : (b.ts || 0) - (a.ts || 0)));
+    if (nW.length) setWeighins(prev => ({ ...d.weighins, ...prev }));
+    if (nWa.length) setWaist(prev => ({ ...d.waist, ...prev }));
+    if (nF.length) setFood(prev => ({ ...d.food, ...prev }));
+    if (typeof d.start === "string" && d.start < start) setStart(d.start);
+    if (typeof d.lastDeload === "string" && (!lastDeload || d.lastDeload > lastDeload)) setLastDeload(d.lastDeload);
+    return { sessions: newSessions.length, weighins: nW.length, waist: nWa.length, food: nF.length };
+  };
   const openLog = (sessionId, deload = false) => setLogModal({ sessionId, deload });
 
   const tabs = [["today","Today"],["plan","Plan"],["log","Log"],["progress","Progress"],["food","Food"],["timer","Timer"]];
@@ -262,7 +278,7 @@ export default function Tengby() {
       <main style={s.main} key={unit}>
         {tab === "today"    && <TodayTab nextId={nextId} plan={plan}sessions={sessions} travel={travel} daysSinceDeload={daysSinceDeload} start={start} weighins={weighins} food={food} openLog={openLog} goTab={setTab} />}
         {tab === "plan"     && <PlanTab openLog={openLog} />}
-        {tab === "log"      && <LogTab sessions={sessions} deleteSession={deleteSession} />}
+        {tab === "log"      && <LogTab sessions={sessions} deleteSession={deleteSession} backup={<BackupCard data={backupData} onRestore={restoreBackup} />} />}
         {tab === "progress" && <ProgressTab weighins={weighins} setWeighins={setWeighins} waist={waist} setWaist={setWaist} sessions={sessions} start={start} />}
         {tab === "food"     && <FoodTab food={food} setFood={setFood} sessions={sessions} />}
         {tab === "timer"    && <TimerTab pendingPreset={pendingPreset} onConsumePreset={() => setPendingPreset(null)} />}
@@ -598,11 +614,66 @@ function PlanTab({ openLog }) {
 }
 
 // ── LOG TAB ──────────────────────────────────────────────────────
-function LogTab({ sessions, deleteSession }) {
+function BackupCard({ data, onRestore }) {
+  const [msg, setMsg] = useState("");
+  const fileRef = useRef(null);
+  const nSessions = data.sessions.length, nWeigh = Object.keys(data.weighins).length;
+
+  const doBackup = async () => {
+    const json = JSON.stringify({ app: "tengby", version: 1, exported: new Date().toISOString(), ...data }, null, 1);
+    const name = `tengby-backup-${todayKey()}.json`;
+    try {
+      const file = new File([json], name, { type: "application/json" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: "Tengby backup" });
+        setMsg("Backup shared — save it to Files or send it to yourself.");
+        return;
+      }
+    } catch (e) { if (e && e.name === "AbortError") return; }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    setMsg("Backup downloaded.");
+  };
+
+  const onFile = e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      let d;
+      try { d = JSON.parse(r.result); } catch { d = null; }
+      if (!d || d.app !== "tengby" || !Array.isArray(d.sessions)) { setMsg("That file isn't a Tengby backup. Nothing was changed."); return; }
+      const res = onRestore(d);
+      const total = res.sessions + res.weighins + res.waist + res.food;
+      setMsg(total === 0 ? "Everything in that backup is already here. Nothing was changed."
+        : `Added ${res.sessions} session${res.sessions === 1 ? "" : "s"}, ${res.weighins} weigh-in${res.weighins === 1 ? "" : "s"}, ${res.waist} waist and ${res.food} food day${res.food === 1 ? "" : "s"}. Nothing already here was changed.`);
+    };
+    r.readAsText(f);
+  };
+
+  return (
+    <section style={{...s.card, marginTop: 8}}>
+      <h2 style={s.cardTitle}>Backup</h2>
+      <p style={s.bodyText}>Everything is saved on this phone only. Deleting the app from your home screen deletes it, so back up first — and now and then anyway.</p>
+      <p style={{...s.hint, color: colors.paperDim, margin: "0 0 12px"}}>On this phone: {nSessions} session{nSessions === 1 ? "" : "s"}, {nWeigh} weigh-in{nWeigh === 1 ? "" : "s"}.</p>
+      <div style={{display: "flex", gap: 8}}>
+        <button style={s.dayActionBtn} onClick={doBackup}>Back up</button>
+        <button style={s.dayActionBtnAlt} onClick={() => fileRef.current && fileRef.current.click()}>Restore</button>
+      </div>
+      <input ref={fileRef} type="file" accept="application/json,.json" style={{display: "none"}} onChange={onFile} />
+      <p style={{...s.hint, color: colors.paperDim, margin: "10px 0 0"}}>Restore only adds what's missing from the backup file. It never deletes or overwrites anything already on this phone.</p>
+      {msg && <div style={{...s.hint, color: colors.sage, marginTop: 10}}>{msg}</div>}
+    </section>
+  );
+}
+
+function LogTab({ sessions, deleteSession, backup }) {
   const [expanded, setExpanded] = useState({});
   const [confirm, setConfirm] = useState(null);
   const toggle = id => setExpanded(p => ({ ...p, [id]: !p[id] }));
-  if (sessions.length === 0) return <div style={s.empty}>No sessions yet. Start one from the Today tab.</div>;
+  if (sessions.length === 0) return <div><div style={s.empty}>No sessions yet. Start one from the Today tab.</div>{backup}</div>;
   const dates = [...new Set(sessions.map(x => x.date))].sort((a, b) => a < b ? 1 : -1);
 
   return (
@@ -656,6 +727,7 @@ function LogTab({ sessions, deleteSession }) {
           })}
         </div>
       ))}
+      {backup}
     </div>
   );
 }
