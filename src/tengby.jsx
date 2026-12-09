@@ -12,6 +12,7 @@ const K = {
   deload:   "tengby:jb:last-deload",
   travel:   "tengby:jb:travel",
   unit:     "tengby:jb:unit",       // "lb" | "kg" — display/entry unit
+  lastExport: "tengby:jb:last-export", // ts (ms) of the newest session included in the last "Copy for Claude"
 };
 
 const load = (k, fb) => { try { const r = localStorage.getItem(k); return r ? JSON.parse(r) : fb; } catch { return fb; } };
@@ -220,6 +221,7 @@ export default function Tengby() {
   const [start, setStart]         = usePersist(K.start, todayKey);
   const [lastDeload, setLastDeload] = usePersist(K.deload, null);
   const [travel, setTravel]       = usePersist(K.travel, false);
+  const [lastExport, setLastExport] = usePersist(K.lastExport, 0);
   const [logModal, setLogModal]   = useState(null); // { sessionId, deload }
   const [pendingPreset, setPendingPreset] = useState(null);
 
@@ -278,7 +280,10 @@ export default function Tengby() {
       <main style={s.main} key={unit}>
         {tab === "today"    && <TodayTab nextId={nextId} plan={plan}sessions={sessions} travel={travel} daysSinceDeload={daysSinceDeload} start={start} weighins={weighins} food={food} openLog={openLog} goTab={setTab} />}
         {tab === "plan"     && <PlanTab openLog={openLog} />}
-        {tab === "log"      && <LogTab sessions={sessions} deleteSession={deleteSession} backup={<BackupCard data={backupData} onRestore={restoreBackup} />} />}
+        {tab === "log"      && <LogTab sessions={sessions} deleteSession={deleteSession} backup={<>
+          <ExportCard sessions={sessions} weighins={weighins} waist={waist} lastExport={lastExport} setLastExport={setLastExport} />
+          <BackupCard data={backupData} onRestore={restoreBackup} />
+        </>} />}
         {tab === "progress" && <ProgressTab weighins={weighins} setWeighins={setWeighins} waist={waist} setWaist={setWaist} sessions={sessions} start={start} />}
         {tab === "food"     && <FoodTab food={food} setFood={setFood} sessions={sessions} />}
         {tab === "timer"    && <TimerTab pendingPreset={pendingPreset} onConsumePreset={() => setPendingPreset(null)} />}
@@ -425,6 +430,8 @@ function Stat({ label, value, onClick }) {
 }
 
 // ── LOG MODAL ────────────────────────────────────────────────────
+const swapLink = { marginTop: 2, width: "auto", border: "none", padding: "4px 0", textAlign: "left" }; // colour set at use (colors is defined below)
+
 function LogModal({ session, deload, history, onSave, onClose }) {
   const [exData, setExData] = useState(() => session.exercises.map(ex => {
     const sug = suggestion(history, ex);
@@ -434,6 +441,34 @@ function LogModal({ session, deload, history, onSave, onClose }) {
   }));
   const [notes, setNotes] = useState("");
   const [rpe, setRpe] = useState("");
+  const [swap, setSwap] = useState(null); // { ei, text } while the swap box is open
+  const swapNames = useMemo(() => {
+    const set = new Set();
+    for (const sess of Object.values(SESSIONS)) for (const ex of sess.exercises) set.add(ex.name);
+    for (const sess of history) for (const ex of sess.exercises) set.add(ex.name);
+    return [...set].sort();
+  }, [history]);
+
+  // Swap an exercise for an alternative (machine taken, etc.). The session saves the actual
+  // exercise under its own name — so its progress line stays separate — plus `swappedFrom`.
+  const applySwap = (ei, rawName) => {
+    const name = rawName.trim();
+    setSwap(null);
+    if (!name) return;
+    setExData(prev => prev.map((ex, i) => {
+      if (i !== ei) return ex;
+      const original = ex.swappedFrom || ex.name;
+      if (name === ex.name) return ex;
+      const back = name === original; // swapping back to the planned exercise
+      const sug = suggestion(history, { ...ex, name });
+      const w = deload && num(sug.weight) ? String(Math.round(num(sug.weight) * 0.7 / plateStep()) * plateStep()) : sug.weight;
+      return {
+        ...ex, name, swappedFrom: back ? undefined : original, hint: sug.text,
+        // only re-fill weights on sets not yet ticked; ticked sets keep what was entered
+        loggedSets: ex.loggedSets.map(st => st.done ? st : { ...st, weight: w }),
+      };
+    }));
+  };
   const [warmOpen, setWarmOpen] = useState(!deload);
   const [warmDone, setWarmDone] = useState(false);
   const [rest, setRest] = useState(null); // { end, total, name }
@@ -468,7 +503,7 @@ function LogModal({ session, deload, history, onSave, onClose }) {
   const handleSave = () => onSave({
     id: uid(), date: todayKey(), ts: Date.now(), dayId: session.id,
     dayLabel: session.label + (deload ? " (deload)" : ""), deload,
-    exercises: exData.map(ex => ({ name: ex.name, planned: `${ex.sets} × ${ex.reps}`, sets: ex.loggedSets })),
+    exercises: exData.map(ex => ({ name: ex.name, ...(ex.swappedFrom ? { swappedFrom: ex.swappedFrom } : {}), planned: `${ex.sets} × ${ex.reps}`, sets: ex.loggedSets })),
     notes, rpe,
   });
 
@@ -508,8 +543,22 @@ function LogModal({ session, deload, history, onSave, onClose }) {
                 <span style={s.exBlockName}>{ex.name}</span>
                 <span style={s.exBlockPlanned}>{ex.sets} × {ex.reps}{ex.rest ? ` · ${ex.rest}s` : ""}</span>
               </div>
+              {ex.swappedFrom && <div style={{...s.hint, color: colors.amber, marginTop: 2}}>Swapped for {ex.swappedFrom}</div>}
+              {swap && swap.ei === ei
+                ? <div style={{display: "flex", gap: 6, margin: "6px 0"}}>
+                    <input style={{...s.setInput, flex: 1, textAlign: "left", padding: "6px 8px"}} list="tengby-swap-names" autoFocus
+                      placeholder="Alternative exercise" value={swap.text}
+                      onChange={e => setSwap({ ei, text: e.target.value })}
+                      onKeyDown={e => { if (e.key === "Enter") applySwap(ei, swap.text); }} />
+                    <button style={{...s.addSetBtn, marginTop: 0, width: "auto", padding: "0 12px", color: colors.amber}} onClick={() => applySwap(ei, swap.text)}>Use</button>
+                    <button style={{...s.addSetBtn, marginTop: 0, width: "auto", padding: "0 12px", color: colors.paperDim}} onClick={() => setSwap(null)}>Cancel</button>
+                  </div>
+                : <div style={{display: "flex", gap: 16}}>
+                    <button style={{...s.addSetBtn, ...swapLink, color: colors.paperDim}} onClick={() => setSwap({ ei, text: "" })}>⇄ Swap exercise</button>
+                    {ex.swappedFrom && <button style={{...s.addSetBtn, ...swapLink, color: colors.paperDim}} onClick={() => applySwap(ei, ex.swappedFrom)}>Undo swap</button>}
+                  </div>}
               <div style={s.hint}>{ex.note ? ex.note + ". " : ""}{ex.hint}</div>
-              {ex.ramp && <div style={{...s.hint, color: colors.paperDim, marginTop: 4}}>Ramp-up{ex.ramp === "db" ? " (per DB)" : ""}: {rampSets(ex.loggedSets[0]?.weight, UNIT, ex.ramp)}</div>}
+              {ex.ramp && !ex.swappedFrom && <div style={{...s.hint, color: colors.paperDim, marginTop: 4}}>Ramp-up{ex.ramp === "db" ? " (per DB)" : ""}: {rampSets(ex.loggedSets[0]?.weight, UNIT, ex.ramp)}</div>}
               <div style={s.setGrid}>
                 <div style={s.setGridHeader}><span>Set</span><span>Reps</span><span>Weight</span><span></span><span>✓</span><span></span></div>
                 {ex.loggedSets.map((st, si) => (
@@ -526,6 +575,7 @@ function LogModal({ session, deload, history, onSave, onClose }) {
               <button style={s.addSetBtn} onClick={() => addSet(ei)}>+ Add set</button>
             </div>
           ))}
+          <datalist id="tengby-swap-names">{swapNames.map(n => <option key={n} value={n} />)}</datalist>
           <div style={s.sessionMeta}>
             <div style={s.metaField}>
               <label style={s.metaLabel}>RPE (1–10)</label>
@@ -642,6 +692,71 @@ function PlanTab({ openLog }) {
 }
 
 // ── LOG TAB ──────────────────────────────────────────────────────
+// Plain-text export to paste into a chat with Claude. Weights shown in the current unit.
+function buildExport({ sessions, weighins, waist }, sinceTs) {
+  const picked = sessions.filter(x => (x.ts || 0) > sinceTs).sort((a, b) => a.date !== b.date ? (a.date < b.date ? -1 : 1) : (a.ts || 0) - (b.ts || 0));
+  if (!picked.length) return { text: "", count: 0, newestTs: sinceTs };
+  const from = picked[0].date, to = picked[picked.length - 1].date;
+  const L = [`TENGBY EXPORT · ${todayKey()} · ${picked.length} session${picked.length === 1 ? "" : "s"} (${from} → ${to}) · weights in ${UNIT}`];
+  for (const sess of picked) {
+    L.push("", `== ${keyToDate(sess.date).toLocaleDateString("en-US", { weekday: "short" })} ${sess.date} · ${sess.dayLabel}${sess.rpe ? ` · RPE ${sess.rpe}` : ""}`);
+    for (const ex of sess.exercises) {
+      const sets = ex.sets.filter(st => num(st.reps) !== null).map(st => {
+        const w = num(st.weight);
+        return `${w === null ? "BW" : r1(toUnit(w, st.unit || "lb"))}×${num(st.reps)}${st.done ? "" : " (not ticked)"}`;
+      });
+      const name = ex.swappedFrom ? `${ex.name} [SWAP for ${ex.swappedFrom}]` : ex.name;
+      L.push(`- ${name} (plan ${ex.planned}): ${sets.length ? sets.join(", ") : "skipped"}`);
+    }
+    if (sess.notes) L.push(`Notes: ${sess.notes.replace(/\s*\n\s*/g, " / ")}`);
+  }
+  const inRange = obj => Object.keys(obj || {}).filter(k => k >= from && k <= to).sort();
+  const wi = inRange(weighins);
+  if (wi.length) L.push("", `Weigh-ins (${UNIT}): ${wi.map(k => `${k} ${r1(fromLb(weighins[k]))}`).join(", ")}`);
+  const wa = inRange(waist);
+  if (wa.length) L.push(`Waist (in): ${wa.map(k => `${k} ${waist[k]}`).join(", ")}`);
+  return { text: L.join("\n"), count: picked.length, newestTs: Math.max(...picked.map(x => x.ts || 0)) };
+}
+
+async function copyText(text) {
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch {}
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy"); ta.remove(); return ok;
+  } catch { return false; }
+}
+
+function ExportCard({ sessions, weighins, waist, lastExport, setLastExport }) {
+  const [msg, setMsg] = useState("");
+  const [manual, setManual] = useState(""); // shown in a box if the clipboard is blocked
+  const nNew = sessions.filter(x => (x.ts || 0) > lastExport).length;
+
+  const doCopy = async all => {
+    const res = buildExport({ sessions, weighins, waist }, all ? -1 : lastExport);
+    if (!res.count) { setMsg("No new sessions since your last copy."); setManual(""); return; }
+    const ok = await copyText(res.text);
+    // only move the marker forward, so "Copy all" never makes "new" skip anything
+    if (res.newestTs > lastExport) setLastExport(res.newestTs);
+    if (ok) { setManual(""); setMsg(`Copied ${res.count} session${res.count === 1 ? "" : "s"} — paste it into your chat with Claude.`); }
+    else { setManual(res.text); setMsg("Couldn't copy automatically — select the text below and copy it."); }
+  };
+
+  return (
+    <section style={{...s.card, marginTop: 8}}>
+      <h2 style={s.cardTitle}>Copy for Claude</h2>
+      <p style={s.bodyText}>Copies your sessions as text — swaps, sets, RPE, notes and weigh-ins — to paste into a chat for analysis.</p>
+      <div style={{display: "flex", gap: 8}}>
+        <button style={s.dayActionBtn} onClick={() => doCopy(false)}>Copy new ({nNew})</button>
+        <button style={s.dayActionBtnAlt} onClick={() => doCopy(true)}>Copy all</button>
+      </div>
+      {msg && <div style={{...s.hint, color: colors.sage, marginTop: 10}}>{msg}</div>}
+      {manual && <textarea style={{...s.notesInput, marginTop: 8, width: "100%", boxSizing: "border-box"}} rows={8} readOnly value={manual} onFocus={e => e.target.select()} />}
+    </section>
+  );
+}
+
 function BackupCard({ data, onRestore }) {
   const [msg, setMsg] = useState("");
   const fileRef = useRef(null);
@@ -729,6 +844,7 @@ function LogTab({ sessions, deleteSession, backup }) {
                     {session.exercises.map((ex, ei) => (
                       <div key={ei} style={s.logExBlock}>
                         <div style={s.logExName}>{ex.name} <span style={s.logExPlanned}>({ex.planned})</span></div>
+                        {ex.swappedFrom && <div style={{...s.logExPlanned, color: colors.amber}}>Swapped for {ex.swappedFrom}</div>}
                         <div style={s.logSetsGrid}>
                           {ex.sets.map((st, si) => (
                             <div key={si} style={{ ...s.logSetRow, ...(st.done ? s.logSetDone : {}) }}>
