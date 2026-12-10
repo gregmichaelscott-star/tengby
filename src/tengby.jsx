@@ -58,7 +58,6 @@ const SESSIONS = {
     { name: "Walking Lunge", sets: 3, reps: "10/leg", rest: 90, inc: 10 },
     { name: "Lying Leg Curl", sets: 3, reps: "10–15", rest: 60, inc: 10 },
     { name: "Standing Calf Raise", sets: 3, reps: "10–15", rest: 60, inc: 10 },
-    { name: "Hanging Knee Raise", sets: 3, reps: "10–15", rest: 60, inc: 0 },
   ]},
   ub: { id: "ub", short: "Upper B", label: "Upper B — Volume", exercises: [
     { name: "Incline DB Press", sets: 4, reps: "8–12", rest: 120, inc: 5, ramp: "db" },
@@ -76,7 +75,6 @@ const SESSIONS = {
     { name: "Bulgarian Split Squat", sets: 3, reps: "8–12/leg", rest: 90, inc: 10 },
     { name: "Leg Extension", sets: 3, reps: "12–15", rest: 60, inc: 10 },
     { name: "Seated Calf Raise", sets: 3, reps: "12–20", rest: 60, inc: 10 },
-    { name: "Cable Crunch / Ab Wheel", sets: 3, reps: "10–15", rest: 60, inc: 5 },
   ]},
   travel: { id: "travel", short: "Hotel Gym", label: "Hotel Gym — Full Body", travel: true, exercises: [
     { name: "Goblet Squat / Bulgarian Split Squat", sets: 3, reps: "10–15", rest: 75, inc: 5, ramp: "db" },
@@ -89,6 +87,56 @@ const SESSIONS = {
   ]},
 };
 const ROTATION = ["ua", "la", "ub", "lb"];
+
+// ── CORE ROTATION ────────────────────────────────────────────────
+// Every session ends with one core exercise. Each slot trains a different job and swaps to the
+// next variation every 4 weeks, counted from Mon 14 Dec 2026, then cycles round again.
+const AB_EPOCH = "2026-12-14";
+const AB_BLOCK_DAYS = 28;
+const AB = {
+  ua: { focus: "Obliques / anti-rotation", list: [
+    { name: "Pallof Press", sets: 3, reps: "10–12/side", rest: 45, inc: 5, note: "Brace hard, press out and hold 2 s — don't let the cable turn you" },
+    { name: "Cable Woodchop (high to low)", sets: 3, reps: "10–12/side", rest: 45, inc: 5, note: "Turn through the hips and ribs, arms stay long" },
+    { name: "Landmine Rotation", sets: 3, reps: "8–10/side", rest: 60, inc: 5, note: "Slow and controlled, pivot the back foot" },
+  ]},
+  la: { focus: "Hanging / lower abs", list: [
+    { name: "Hanging Knee Raise", sets: 3, reps: "10–15", rest: 60, inc: 0, note: "Curl the pelvis up at the top, no swinging" },
+    { name: "Hanging Leg Raise", sets: 3, reps: "8–12", rest: 60, inc: 0, note: "Legs as straight as you can, lower in 3 s. Bend the knees to finish a set" },
+    { name: "Weighted Hanging Knee Raise", sets: 3, reps: "8–12", rest: 60, inc: 5, note: "Light DB between the feet or ankle weights" },
+  ]},
+  ub: { focus: "Anti-extension", list: [
+    { name: "Weighted Plank", sets: 3, reps: "30–45 s", rest: 45, inc: 10, note: "Log seconds as reps. Plate on the upper back, squeeze glutes" },
+    { name: "Dead Bug (weighted)", sets: 3, reps: "8–10/side", rest: 45, inc: 5, note: "Light plate or DB held overhead, low back stays pinned" },
+    { name: "Stir the Pot", sets: 3, reps: "8–10/way", rest: 45, inc: 0, note: "Forearms on a Swiss ball, small slow circles" },
+  ]},
+  lb: { focus: "Loaded crunch", list: [
+    { name: "Cable Crunch", sets: 3, reps: "10–15", rest: 60, inc: 5, note: "Hips stay still, crunch ribs to pelvis" },
+    { name: "Ab Wheel Rollout", sets: 3, reps: "8–12", rest: 60, inc: 0, note: "From the knees. Roll out further each week" },
+    { name: "Weighted Decline Sit-up", sets: 3, reps: "10–15", rest: 60, inc: 5, note: "Plate on the chest, lower in 3 s" },
+  ]},
+  travel: { focus: "Hotel gym core", list: [
+    { name: "Plank", sets: 3, reps: "40–60 s", rest: 45, inc: 0, note: "Log seconds as reps" },
+    { name: "Dead Bug", sets: 3, reps: "10/side", rest: 45, inc: 0, note: "Hold a light DB overhead to make it harder" },
+    { name: "Side Plank", sets: 3, reps: "30–45 s/side", rest: 45, inc: 0, note: "Log seconds as reps" },
+  ]},
+};
+// Earlier names for the same exercise, so the progress hint carries over.
+const ALIASES = { "Cable Crunch": ["Cable Crunch / Ab Wheel"] };
+const AB_NAMES = Object.values(AB).flatMap(x => x.list.map(v => v.name));
+const abByName = name => { for (const x of Object.values(AB)) { const v = x.list.find(e => e.name === name); if (v) return v; } return null; };
+const abBlock = (k = todayKey()) => Math.max(0, Math.floor(daysBetween(AB_EPOCH, k) / AB_BLOCK_DAYS));
+const abSwitchDate = () => addDays(AB_EPOCH, (abBlock() + 1) * AB_BLOCK_DAYS);
+// Puts the current block's core exercise at the end of each session (run on every render).
+function applyAbBlock() {
+  const b = abBlock();
+  for (const id of Object.keys(AB)) {
+    const exs = SESSIONS[id].exercises;
+    const entry = { ...AB[id].list[b % AB[id].list.length], ab: true };
+    const i = exs.findIndex(e => e.ab);
+    if (i < 0) exs.push(entry); else exs[i] = entry;
+  }
+}
+applyAbBlock();
 
 // Weekly split, indexed by JS getDay() (0 = Sun). `session` is a SESSIONS id on lifting days.
 const WEEK = [
@@ -180,7 +228,7 @@ const e1rm = (w, reps) => reps <= 1 ? w : w * (1 + Math.min(reps, 12) / 30);
 function lastFor(sessions, name) {
   for (const s of sessions) {
     if (s.deload) continue;
-    const ex = s.exercises.find(e => e.name === name);
+    const ex = s.exercises.find(e => e.name === name || (ALIASES[name] || []).includes(e.name));
     if (ex && ex.sets.some(st => num(st.weight) !== null || num(st.reps) !== null)) return { date: s.date, ex };
   }
   return null;
@@ -217,6 +265,7 @@ export default function Tengby() {
   const [waist, setWaist]         = usePersist(K.waist, {});
   const [unit, setUnit]           = usePersist(K.unit, "lb");
   UNIT = unit;
+  applyAbBlock();
   const [food, setFood]           = usePersist(K.food, {});
   const [start, setStart]         = usePersist(K.start, todayKey);
   const [lastDeload, setLastDeload] = usePersist(K.deload, null);
@@ -449,7 +498,9 @@ const swapLink = { marginTop: 2, width: "auto", border: "none", padding: "4px 0"
 // their slot), so plan fields (sets, reps, rest, ramp…) come from the same index.
 function exDataFromSaved(session, saved, history) {
   return saved.exercises.map((sx, i) => {
-    const plan = session.exercises[i] || (() => {
+    const cur = session.exercises[i];
+    // a core exercise from an earlier 4-week block keeps its own sets and reps
+    const plan = (cur && cur.ab && sx.name !== cur.name && !sx.swappedFrom && abByName(sx.name) ? { ...abByName(sx.name), ab: true } : cur) || (() => {
       const m = /^(\d+)\s*×\s*(.+)$/.exec(sx.planned || "");
       return { name: sx.swappedFrom || sx.name, sets: m ? Number(m[1]) : sx.sets.length, reps: m ? m[2] : "" };
     })();
@@ -471,6 +522,7 @@ function LogModal({ session, deload, existing, history, onSave, onClose }) {
   const swapNames = useMemo(() => {
     const set = new Set();
     for (const sess of Object.values(SESSIONS)) for (const ex of sess.exercises) set.add(ex.name);
+    for (const n of AB_NAMES) set.add(n);
     for (const sess of history) for (const ex of sess.exercises) set.add(ex.name);
     return [...set].sort();
   }, [history]);
@@ -623,6 +675,27 @@ function LogModal({ session, deload, existing, history, onSave, onClose }) {
   );
 }
 
+function CoreCard() {
+  const b = abBlock();
+  return (
+    <section style={s.card}>
+      <h2 style={s.cardTitle}>Core rotation</h2>
+      <p style={s.bodyText}>Every session finishes with one core exercise, each day hitting a different job. They switch to the next variation every 4 weeks. {daysBetween(todayKey(), AB_EPOCH) > 0 ? `First block starts ${prettyDate(AB_EPOCH)}.` : `Next switch: ${prettyDate(abSwitchDate())}.`}</p>
+      {[["ua","Upper A"],["la","Lower A"],["ub","Upper B"],["lb","Lower B"],["travel","Hotel gym"]].map(([id, label]) => (
+        <div key={id} style={{marginBottom: 10}}>
+          <div style={s.miniLabel}>{label} · {AB[id].focus}</div>
+          <ul style={s.exList}>
+            {AB[id].list.map((v, i) => {
+              const on = i === b % AB[id].list.length;
+              return <li key={v.name} style={{...s.exItem, ...(on ? { color: colors.amber, fontWeight: 700 } : { color: colors.paperDim })}}><span>{on ? "▶ " : ""}{v.name}</span><span style={s.exSetsReps}>{v.sets} × {v.reps}</span></li>;
+            })}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 // ── PLAN TAB ─────────────────────────────────────────────────────
 function PlanTab({ openLog }) {
   const [open, setOpen] = useState(null);
@@ -671,6 +744,8 @@ function PlanTab({ openLog }) {
           </div>
         );
       })}
+
+      <CoreCard />
 
       <section style={s.card}>
         <h2 style={s.cardTitle}>Warm-ups</h2>
