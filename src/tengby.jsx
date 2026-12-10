@@ -230,7 +230,13 @@ export default function Tengby() {
   const deloadFrom = lastDeload || start;
   const daysSinceDeload = daysBetween(deloadFrom, todayKey());
 
-  const saveSession = data => { setSessions(prev => [data, ...prev]); if (data.deload) setLastDeload(todayKey()); setLogModal(null); setTab("log"); };
+  // A session saved from "Keep editing" keeps its id and date and replaces the original in place.
+  const saveSession = data => {
+    const isEdit = sessions.some(x => x.id === data.id);
+    setSessions(prev => isEdit ? prev.map(x => x.id === data.id ? data : x) : [data, ...prev]);
+    if (data.deload && !isEdit) setLastDeload(todayKey());
+    setLogModal(null); setTab("log");
+  };
   const deleteSession = id => setSessions(prev => prev.filter(s => s.id !== id));
 
   // Backup = a JSON file with everything. Restore only ADDS: it never removes or overwrites what's already here.
@@ -249,6 +255,7 @@ export default function Tengby() {
     return { sessions: newSessions.length, weighins: nW.length, waist: nWa.length, food: nF.length };
   };
   const openLog = (sessionId, deload = false) => setLogModal({ sessionId, deload });
+  const editSession = saved => SESSIONS[saved.dayId] && setLogModal({ sessionId: saved.dayId, deload: !!saved.deload, existing: saved });
 
   const tabs = [["today","Today"],["plan","Plan"],["log","Log"],["progress","Progress"],["food","Food"],["timer","Timer"]];
 
@@ -278,9 +285,9 @@ export default function Tengby() {
       </header>
 
       <main style={s.main} key={unit}>
-        {tab === "today"    && <TodayTab nextId={nextId} plan={plan}sessions={sessions} travel={travel} daysSinceDeload={daysSinceDeload} start={start} weighins={weighins} food={food} openLog={openLog} goTab={setTab} />}
+        {tab === "today"    && <TodayTab nextId={nextId} plan={plan} sessions={sessions} travel={travel} daysSinceDeload={daysSinceDeload} start={start} weighins={weighins} food={food} openLog={openLog} editSession={editSession} goTab={setTab} />}
         {tab === "plan"     && <PlanTab openLog={openLog} />}
-        {tab === "log"      && <LogTab sessions={sessions} deleteSession={deleteSession} backup={<>
+        {tab === "log"      && <LogTab sessions={sessions} deleteSession={deleteSession} editSession={editSession} backup={<>
           <ExportCard sessions={sessions} weighins={weighins} waist={waist} lastExport={lastExport} setLastExport={setLastExport} />
           <BackupCard data={backupData} onRestore={restoreBackup} />
         </>} />}
@@ -290,7 +297,8 @@ export default function Tengby() {
       </main>
 
       {logModal && (
-        <LogModal session={SESSIONS[logModal.sessionId]} deload={logModal.deload} history={sessions}
+        <LogModal key={logModal.existing?.id || logModal.sessionId} session={SESSIONS[logModal.sessionId]} deload={logModal.deload} existing={logModal.existing}
+          history={logModal.existing ? sessions.filter(x => x.id !== logModal.existing.id) : sessions}
           onSave={saveSession} onClose={() => setLogModal(null)} />
       )}
     </div>
@@ -298,7 +306,7 @@ export default function Tengby() {
 }
 
 // ── TODAY TAB ────────────────────────────────────────────────────
-function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weighins, food, openLog, goTab }) {
+function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weighins, food, openLog, editSession, goTab }) {
   const [showWarm, setShowWarm] = useState(false);
   const sess = nextId ? SESSIONS[nextId] : null;
   const today = todayKey();
@@ -335,6 +343,11 @@ function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weig
         <section style={{...s.card, ...s.doneCard}}>
           <h2 style={s.doneTitle}>Done &amp; Dusted</h2>
           {doneToday.map(x => <div key={x.id} style={s.doneSess}>✓ {x.dayLabel}</div>)}
+          <div style={{...s.pickRow, justifyContent: "center", marginTop: 12}}>
+            {doneToday.filter(x => SESSIONS[x.dayId]).map(x => (
+              <button key={x.id} style={s.chipBtn} onClick={() => editSession(x)}>✎ Keep editing{doneToday.length > 1 ? ` · ${x.dayLabel}` : ""}</button>
+            ))}
+          </div>
           {doneSets > 0 && <div style={{...s.hint, color: colors.paperDim, marginTop: 6}}>{doneSets} set{doneSets === 1 ? "" : "s"} ticked off. Eat, sleep, recover.</div>}
         </section>
         <section style={s.card}>
@@ -432,15 +445,28 @@ function Stat({ label, value, onClick }) {
 // ── LOG MODAL ────────────────────────────────────────────────────
 const swapLink = { marginTop: 2, width: "auto", border: "none", padding: "4px 0", textAlign: "left" }; // colour set at use (colors is defined below)
 
-function LogModal({ session, deload, history, onSave, onClose }) {
-  const [exData, setExData] = useState(() => session.exercises.map(ex => {
+// Rebuild the editable state from a saved session. Saved exercises are in plan order (swaps keep
+// their slot), so plan fields (sets, reps, rest, ramp…) come from the same index.
+function exDataFromSaved(session, saved, history) {
+  return saved.exercises.map((sx, i) => {
+    const plan = session.exercises[i] || (() => {
+      const m = /^(\d+)\s*×\s*(.+)$/.exec(sx.planned || "");
+      return { name: sx.swappedFrom || sx.name, sets: m ? Number(m[1]) : sx.sets.length, reps: m ? m[2] : "" };
+    })();
+    const sug = suggestion(history, { ...plan, name: sx.name });
+    return { ...plan, name: sx.name, swappedFrom: sx.swappedFrom, hint: sug.text, loggedSets: sx.sets.map(st => ({ ...st })) };
+  });
+}
+
+function LogModal({ session, deload, existing, history, onSave, onClose }) {
+  const [exData, setExData] = useState(() => existing ? exDataFromSaved(session, existing, history) : session.exercises.map(ex => {
     const sug = suggestion(history, ex);
     const n = deload ? Math.max(1, Math.ceil(ex.sets / 2)) : ex.sets;
     const w = deload && num(sug.weight) ? String(Math.round(num(sug.weight) * 0.7 / plateStep()) * plateStep()) : sug.weight;
     return { ...ex, hint: sug.text, loggedSets: Array.from({ length: n }, () => ({ reps: "", weight: w, unit: UNIT, done: false })) };
   }));
-  const [notes, setNotes] = useState("");
-  const [rpe, setRpe] = useState("");
+  const [notes, setNotes] = useState(existing?.notes || "");
+  const [rpe, setRpe] = useState(existing?.rpe || "");
   const [swap, setSwap] = useState(null); // { ei, text } while the swap box is open
   const swapNames = useMemo(() => {
     const set = new Set();
@@ -469,8 +495,8 @@ function LogModal({ session, deload, history, onSave, onClose }) {
       };
     }));
   };
-  const [warmOpen, setWarmOpen] = useState(!deload);
-  const [warmDone, setWarmDone] = useState(false);
+  const [warmOpen, setWarmOpen] = useState(!deload && !existing);
+  const [warmDone, setWarmDone] = useState(!!existing);
   const [rest, setRest] = useState(null); // { end, total, name }
   const [now, setNow] = useState(Date.now());
 
@@ -501,7 +527,8 @@ function LogModal({ session, deload, history, onSave, onClose }) {
   const removeSet = (ei, si) => setExData(prev => prev.map((ex, i) => i !== ei ? ex : ({ ...ex, loggedSets: ex.loggedSets.filter((_, j) => j !== si) })));
 
   const handleSave = () => onSave({
-    id: uid(), date: todayKey(), ts: Date.now(), dayId: session.id,
+    // ts is bumped on edit so the updated session goes out again with the next "Copy for Claude"
+    id: existing ? existing.id : uid(), date: existing ? existing.date : todayKey(), ts: Date.now(), dayId: session.id,
     dayLabel: session.label + (deload ? " (deload)" : ""), deload,
     exercises: exData.map(ex => ({ name: ex.name, ...(ex.swappedFrom ? { swappedFrom: ex.swappedFrom } : {}), planned: `${ex.sets} × ${ex.reps}`, sets: ex.loggedSets })),
     notes, rpe,
@@ -513,7 +540,7 @@ function LogModal({ session, deload, history, onSave, onClose }) {
         <div style={s.modalHeader}>
           <div>
             <div style={s.modalTitle}>{session.label}</div>
-            <div style={s.modalSub}>{deload ? "Deload — half sets, ~70% weight" : "Tick a set to start its rest timer"}</div>
+            <div style={s.modalSub}>{existing ? `Editing ${existing.date === todayKey() ? "today's" : prettyDate(existing.date) + "'s"} session — pick up where you left off` : deload ? "Deload — half sets, ~70% weight" : "Tick a set to start its rest timer"}</div>
           </div>
           <button onClick={onClose} style={s.closeBtn} aria-label="Close">✕</button>
         </div>
@@ -589,7 +616,7 @@ function LogModal({ session, deload, history, onSave, onClose }) {
         </div>
         <div style={s.modalFooter}>
           <button style={s.cancelBtn} onClick={onClose}>Cancel</button>
-          <button style={s.saveBtn} onClick={handleSave}>Save session ✓</button>
+          <button style={s.saveBtn} onClick={handleSave}>{existing ? "Save changes ✓" : "Save session ✓"}</button>
         </div>
       </div>
     </div>
@@ -812,7 +839,7 @@ function BackupCard({ data, onRestore }) {
   );
 }
 
-function LogTab({ sessions, deleteSession, backup }) {
+function LogTab({ sessions, deleteSession, editSession, backup }) {
   const [expanded, setExpanded] = useState({});
   const [confirm, setConfirm] = useState(null);
   const toggle = id => setExpanded(p => ({ ...p, [id]: !p[id] }));
@@ -863,7 +890,10 @@ function LogTab({ sessions, deleteSession, backup }) {
                           <button style={{...s.deleteBtn, marginTop:0, background: colors.coral, color: colors.paper}} onClick={() => deleteSession(session.id)}>Yes, delete</button>
                           <button style={{...s.deleteBtn, marginTop:0, color: colors.paperDim, borderColor: colors.line}} onClick={() => setConfirm(null)}>Keep</button>
                         </div>
-                      : <button style={s.deleteBtn} onClick={() => setConfirm(session.id)}>Delete session</button>}
+                      : <div style={{display:"flex",gap:8,marginTop:12}}>
+                          {SESSIONS[session.dayId] && <button style={{...s.deleteBtn, marginTop:0, color: colors.amber, borderColor: colors.line}} onClick={() => editSession(session)}>✎ Keep editing</button>}
+                          <button style={{...s.deleteBtn, marginTop:0}} onClick={() => setConfirm(session.id)}>Delete session</button>
+                        </div>}
                   </div>
                 )}
               </div>
