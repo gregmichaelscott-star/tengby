@@ -48,7 +48,7 @@ const SESSIONS = {
     { name: "Weighted Pull-up / Lat Pulldown", sets: 4, reps: "6–10", rest: 120, inc: 5 },
     { name: "Seated DB Shoulder Press", sets: 3, reps: "8–10", rest: 90, inc: 5 },
     { name: "Chest-Supported Row", sets: 3, reps: "8–12", rest: 90, inc: 5 },
-    { name: "DB Lateral Raise", sets: 3, reps: "12–20", rest: 60, inc: 5 },
+    { name: "DB Lateral Raise", sets: 3, reps: "10–15", rest: 60, inc: 5 },
     { name: "EZ-Bar Curl", sets: 3, reps: "8–12", rest: 60, inc: 5 },
     { name: "Overhead Cable Triceps Ext.", sets: 3, reps: "10–15", rest: 60, inc: 5 },
   ]},
