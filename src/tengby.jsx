@@ -64,7 +64,7 @@ const SESSIONS = {
     { name: "Neutral-Grip Lat Pulldown", sets: 3, reps: "10–12", rest: 90, inc: 5 },
     { name: "Weighted Dip", sets: 3, reps: "8–12", rest: 90, inc: 5 },
     { name: "Seated Cable Row", sets: 3, reps: "10–12", rest: 90, inc: 5 },
-    { name: "Cable Lateral Raise", sets: 4, reps: "12–20", rest: 60, inc: 5 },
+    { name: "Cable Lateral Raise", sets: 3, reps: "10–15", rest: 60, inc: 5 },
     { name: "Rear-Delt Fly", sets: 3, reps: "15–20", rest: 60, inc: 5 },
     { name: "Hammer Curl", sets: 3, reps: "10–15", rest: 0, inc: 5, note: "Superset with pushdown" },
     { name: "Triceps Pushdown", sets: 3, reps: "10–15", rest: 60, inc: 5 },
