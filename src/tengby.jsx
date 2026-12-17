@@ -870,9 +870,14 @@ function buildExport({ sessions, weighins, waist }, sinceTs) {
   for (const sess of picked) {
     L.push("", `== ${keyToDate(sess.date).toLocaleDateString("en-US", { weekday: "short" })} ${sess.date} · ${sess.dayLabel}${sess.rpe ? ` · RPE ${sess.rpe}` : ""}`);
     for (const ex of sess.exercises) {
-      const sets = ex.sets.filter(st => num(st.reps) !== null).map(st => {
-        const w = num(st.weight);
-        return `${w === null ? "BW" : r1(toUnit(w, st.unit || "lb"))}×${num(st.reps)}${st.done ? "" : " (not ticked)"}`;
+      // A set with an empty reps box still shows (as "no reps entered") so it never drops out
+      // unnoticed; only an exercise with no reps on any set is listed as skipped.
+      const anyReps = ex.sets.some(st => num(st.reps) !== null);
+      const sets = !anyReps ? [] : ex.sets.map(st => {
+        const w = num(st.weight), r = num(st.reps);
+        const wTxt = w === null ? "BW" : r1(toUnit(w, st.unit || "lb"));
+        if (r === null) return `${wTxt}×? (no reps entered${st.done ? "" : ", not ticked"})`;
+        return `${wTxt}×${r}${st.done ? "" : " (not ticked)"}`;
       });
       const name = ex.swappedFrom ? `${ex.name} [SWAP for ${ex.swappedFrom}]` : ex.name;
       L.push(`- ${name} (plan ${ex.planned}): ${sets.length ? sets.join(", ") : "skipped"}`);
