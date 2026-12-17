@@ -88,6 +88,49 @@ const SESSIONS = {
 };
 const ROTATION = ["ua", "la", "ub", "lb"];
 
+// ── SWAP OPTIONS ─────────────────────────────────────────────────
+// Alternatives for each planned exercise: same muscles, same movement pattern. The swap box only
+// offers these (plus anything you've typed in as a swap for that exercise before).
+const ALTS = {
+  // Upper A
+  "Barbell Bench Press": ["DB Bench Press", "Machine Chest Press", "Smith Machine Bench Press"],
+  "Weighted Pull-up / Lat Pulldown": ["Assisted Pull-up Machine", "Wide-Grip Lat Pulldown", "Single-Arm Cable Pulldown"],
+  "Seated DB Shoulder Press": ["Machine Shoulder Press", "Smith Machine Shoulder Press", "Standing Barbell Overhead Press", "Arnold Press"],
+  "Chest-Supported Row": ["Machine Row", "Chest-Supported T-Bar Row", "One-Arm DB Row", "Seated Cable Row"],
+  "DB Lateral Raise": ["Cable Lateral Raise", "Machine Lateral Raise", "Lean-Away DB Lateral Raise"],
+  "EZ-Bar Curl": ["DB Curl", "Cable Curl", "Barbell Curl", "Machine Preacher Curl"],
+  "Overhead Cable Triceps Ext.": ["Overhead DB Triceps Extension", "EZ-Bar Skull Crusher", "Machine Triceps Extension"],
+  // Lower A
+  "Back Squat": ["Hack Squat", "Smith Machine Squat", "Front Squat", "Leg Press"],
+  "Romanian Deadlift": ["DB Romanian Deadlift", "Stiff-Leg Deadlift", "45° Back Extension"],
+  "Walking Lunge": ["Reverse Lunge", "Bulgarian Split Squat", "Smith Machine Split Squat", "Step-Up"],
+  "Lying Leg Curl": ["Seated Leg Curl", "Standing Single-Leg Curl", "Nordic Curl"],
+  "Standing Calf Raise": ["Leg Press Calf Raise", "Smith Machine Calf Raise", "Seated Calf Raise"],
+  // Upper B
+  "Incline DB Press": ["Incline Barbell Press", "Incline Smith Machine Press", "Incline Machine Press"],
+  "Neutral-Grip Lat Pulldown": ["Wide-Grip Lat Pulldown", "Assisted Pull-up Machine", "Single-Arm Cable Pulldown"],
+  "Weighted Dip": ["Dip Assist Machine", "Seated Dip Machine", "Decline Bench Press", "Close-Grip Bench Press"],
+  "Seated Cable Row": ["Machine Row", "Single-Arm Cable Row", "One-Arm DB Row", "Chest-Supported T-Bar Row"],
+  "Cable Lateral Raise": ["DB Lateral Raise", "Machine Lateral Raise", "Lean-Away DB Lateral Raise"],
+  "Rear-Delt Fly": ["Reverse Pec Deck", "Cable Rear-Delt Fly", "Face Pull", "Bent-Over DB Rear-Delt Raise"],
+  "Hammer Curl": ["Rope Cable Hammer Curl", "Cross-Body Hammer Curl", "Reverse-Grip EZ Curl"],
+  "Triceps Pushdown": ["Rope Pushdown", "Single-Arm Cable Pushdown", "Machine Triceps Extension"],
+  // Lower B
+  "Trap-Bar Deadlift": ["Conventional Deadlift", "Sumo Deadlift"],
+  "Leg Press": ["Hack Squat", "Pendulum Squat", "Smith Machine Squat", "Belt Squat"],
+  "Bulgarian Split Squat": ["Reverse Lunge", "Walking Lunge", "Smith Machine Split Squat", "Step-Up"],
+  "Leg Extension": ["Single-Leg Extension", "Sissy Squat", "Reverse Nordic"],
+  "Seated Calf Raise": ["Standing Calf Raise", "Leg Press Calf Raise", "Smith Machine Calf Raise"],
+  // Hotel gym
+  "Goblet Squat / Bulgarian Split Squat": ["Reverse Lunge", "Step-Up", "Leg Press"],
+  "DB Bench / Feet-Elevated Push-up": ["Machine Chest Press", "Cable Chest Press", "Push-up"],
+  "One-Arm DB Row": ["Seated Cable Row", "Machine Row", "Inverted Row"],
+  "DB Romanian Deadlift": ["Single-Leg DB RDL", "45° Back Extension"],
+  "DB Shoulder Press": ["Machine Shoulder Press", "Arnold Press", "Pike Push-up"],
+  "Lateral Raise": ["Cable Lateral Raise", "Machine Lateral Raise", "Band Lateral Raise"],
+  "DB Curl": ["Cable Curl", "EZ-Bar Curl", "Band Curl"],
+};
+
 // ── CORE ROTATION ────────────────────────────────────────────────
 // Every session ends with one core exercise. Each slot trains a different job and swaps to the
 // next variation every 4 weeks, counted from Mon 14 Dec 2026, then cycles round again.
@@ -122,7 +165,7 @@ const AB = {
 };
 // Earlier names for the same exercise, so the progress hint carries over.
 const ALIASES = { "Cable Crunch": ["Cable Crunch / Ab Wheel"] };
-const AB_NAMES = Object.values(AB).flatMap(x => x.list.map(v => v.name));
+const abSlotOf = name => Object.values(AB).find(x => x.list.some(e => e.name === name)) || null;
 const abByName = name => { for (const x of Object.values(AB)) { const v = x.list.find(e => e.name === name); if (v) return v; } return null; };
 const abBlock = (k = todayKey()) => Math.max(0, Math.floor(daysBetween(AB_EPOCH, k) / AB_BLOCK_DAYS));
 const abSwitchDate = () => addDays(AB_EPOCH, (abBlock() + 1) * AB_BLOCK_DAYS);
@@ -237,7 +280,9 @@ function lastFor(sessions, name) {
 function suggestion(sessions, ex) {
   const last = lastFor(sessions, ex.name);
   const [, top] = repRange(ex.reps);
-  if (!last) return { text: "First time: pick a weight you could do for 2 more reps.", weight: "" };
+  if (!last) return { text: /assist/i.test(ex.name)
+    ? "First time: log the assist weight — pick enough help that you could do 2 more reps. Less assist = progress."
+    : "First time: pick a weight you could do for 2 more reps.", weight: "" };
   const sets = last.ex.sets.filter(st => num(st.reps) !== null);
   const unit = UNIT;
   const lastUnit = last.ex.sets[0]?.unit || "lb";
@@ -245,12 +290,22 @@ function suggestion(sessions, ex) {
   const weights = sets.map(inU).filter(w => w !== null);
   // converted weights snap to the nearest small plate pair
   const snap = x => lastUnit === unit ? r1(x) : r1(Math.round(x / (unit === "kg" ? 1.25 : 2.5)) * (unit === "kg" ? 1.25 : 2.5));
-  const topW = weights.length ? snap(Math.max(...weights)) : null;
-  const best = sets.reduce((b, st) => (inU(st) ?? 0) >= (b ? inU(b) ?? -1 : -1) ? st : b, null);
-  const lastTxt = best ? `${num(best.weight) !== null ? snap(inU(best)) + " " + unit : "BW"} × ${best.reps}` : "—";
+  // Assist machines (dip / pull-up assist) count down: less assist weight = harder.
+  const assisted = /assist/i.test(ex.name);
+  const topW = weights.length ? snap(assisted ? Math.min(...weights) : Math.max(...weights)) : null;
+  const best = assisted
+    ? sets.reduce((b, st) => (inU(st) ?? Infinity) <= (b ? inU(b) ?? Infinity : Infinity) ? st : b, null)
+    : sets.reduce((b, st) => (inU(st) ?? 0) >= (b ? inU(b) ?? -1 : -1) ? st : b, null);
+  const lastTxt = best ? `${num(best.weight) !== null ? snap(inU(best)) + " " + unit + (assisted ? " assist" : "") : "BW"} × ${best.reps}` : "—";
   const allTop = top && sets.length >= ex.sets && sets.every(st => num(st.reps) >= top);
   if (allTop && ex.inc && topW !== null) {
     const inc = unit === "kg" ? (ex.inc >= 10 ? 5 : 2.5) : ex.inc;
+    if (assisted) {
+      const next = Math.max(0, r1(topW - inc));
+      return { text: next === 0
+        ? `Last ${shortDate(last.date)}: ${lastTxt}. Hit the top of the range — try it with no assist.`
+        : `Last ${shortDate(last.date)}: ${lastTxt}. Hit the top of the range — drop the assist to ${next} ${unit}.`, weight: String(next), up: true, unit };
+    }
     return { text: `Last ${shortDate(last.date)}: ${lastTxt}. Hit the top of the range — go ${r1(topW + inc)} ${unit}.`, weight: String(r1(topW + inc)), up: true, unit };
   }
   if (allTop) return { text: `Last ${shortDate(last.date)}: ${lastTxt}. Top of range — make it harder.`, weight: topW !== null ? String(topW) : "", up: true, unit };
@@ -492,6 +547,7 @@ function Stat({ label, value, onClick }) {
 }
 
 // ── LOG MODAL ────────────────────────────────────────────────────
+const swapChip = { marginTop: 0, width: "auto", padding: "6px 10px", borderStyle: "solid", textAlign: "left" };
 const swapLink = { marginTop: 2, width: "auto", border: "none", padding: "4px 0", textAlign: "left" }; // colour set at use (colors is defined below)
 
 // Rebuild the editable state from a saved session. Saved exercises are in plan order (swaps keep
@@ -519,12 +575,17 @@ function LogModal({ session, deload, existing, history, onSave, onClose }) {
   const [notes, setNotes] = useState(existing?.notes || "");
   const [rpe, setRpe] = useState(existing?.rpe || "");
   const [swap, setSwap] = useState(null); // { ei, text } while the swap box is open
-  const swapNames = useMemo(() => {
-    const set = new Set();
-    for (const sess of Object.values(SESSIONS)) for (const ex of sess.exercises) set.add(ex.name);
-    for (const n of AB_NAMES) set.add(n);
-    for (const sess of history) for (const ex of sess.exercises) set.add(ex.name);
-    return [...set].sort();
+  // Swap options for one exercise: its listed alternatives (core: the other variations in the
+  // same slot), then anything you've used as a swap for it before. Never the whole exercise list.
+  const swapOptions = useCallback(ex => {
+    const original = ex.swappedFrom || ex.name;
+    const slot = ex.ab ? abSlotOf(original) : null;
+    const listed = slot ? slot.list.map(v => v.name) : (ALTS[original] || []);
+    const used = [];
+    for (const sess of history) for (const sx of sess.exercises) if (sx.swappedFrom === original) used.push(sx.name);
+    const out = [];
+    for (const n of [...listed, ...used]) if (n !== original && n !== ex.name && !out.includes(n)) out.push(n);
+    return out;
   }, [history]);
 
   // Swap an exercise for an alternative (machine taken, etc.). The session saves the actual
@@ -624,13 +685,20 @@ function LogModal({ session, deload, existing, history, onSave, onClose }) {
               </div>
               {ex.swappedFrom && <div style={{...s.hint, color: colors.amber, marginTop: 2}}>Swapped for {ex.swappedFrom}</div>}
               {swap && swap.ei === ei
-                ? <div style={{display: "flex", gap: 6, margin: "6px 0"}}>
-                    <input style={{...s.setInput, flex: 1, textAlign: "left", padding: "6px 8px"}} list="tengby-swap-names" autoFocus
-                      placeholder="Alternative exercise" value={swap.text}
-                      onChange={e => setSwap({ ei, text: e.target.value })}
-                      onKeyDown={e => { if (e.key === "Enter") applySwap(ei, swap.text); }} />
-                    <button style={{...s.addSetBtn, marginTop: 0, width: "auto", padding: "0 12px", color: colors.amber}} onClick={() => applySwap(ei, swap.text)}>Use</button>
-                    <button style={{...s.addSetBtn, marginTop: 0, width: "auto", padding: "0 12px", color: colors.paperDim}} onClick={() => setSwap(null)}>Cancel</button>
+                ? <div style={{margin: "6px 0"}}>
+                    <div style={{display: "flex", flexWrap: "wrap", gap: 6}}>
+                      {swapOptions(ex).map(n => (
+                        <button key={n} style={{...s.addSetBtn, ...swapChip, color: colors.paper}} onClick={() => applySwap(ei, n)}>{n}</button>
+                      ))}
+                    </div>
+                    <div style={{display: "flex", gap: 6, marginTop: 8}}>
+                      <input style={{...s.setInput, flex: 1, textAlign: "left", padding: "6px 8px"}}
+                        placeholder="Or type another" value={swap.text}
+                        onChange={e => setSwap({ ei, text: e.target.value })}
+                        onKeyDown={e => { if (e.key === "Enter") applySwap(ei, swap.text); }} />
+                      <button style={{...s.addSetBtn, marginTop: 0, width: "auto", padding: "0 12px", color: colors.amber}} onClick={() => applySwap(ei, swap.text)}>Use</button>
+                      <button style={{...s.addSetBtn, marginTop: 0, width: "auto", padding: "0 12px", color: colors.paperDim}} onClick={() => setSwap(null)}>Cancel</button>
+                    </div>
                   </div>
                 : <div style={{display: "flex", gap: 16}}>
                     <button style={{...s.addSetBtn, ...swapLink, color: colors.paperDim}} onClick={() => setSwap({ ei, text: "" })}>⇄ Swap exercise</button>
@@ -654,7 +722,6 @@ function LogModal({ session, deload, existing, history, onSave, onClose }) {
               <button style={s.addSetBtn} onClick={() => addSet(ei)}>+ Add set</button>
             </div>
           ))}
-          <datalist id="tengby-swap-names">{swapNames.map(n => <option key={n} value={n} />)}</datalist>
           <div style={s.sessionMeta}>
             <div style={s.metaField}>
               <label style={s.metaLabel}>RPE (1–10)</label>
