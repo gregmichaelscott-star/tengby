@@ -33,6 +33,8 @@ const prettyDate = k => keyToDate(k).toLocaleDateString(undefined, { weekday: "s
 const shortDate = k => keyToDate(k).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const pad2 = n => String(n).padStart(2, "0");
 const fmtClock = s => `${pad2(Math.floor(s / 60))}:${pad2(s % 60)}`;
+// sessions stay newest-first, so a workout logged late slots in under its own date
+const insertByDate = (list, x) => { const i = list.findIndex(y => y.date <= x.date); return i < 0 ? [...list, x] : [...list.slice(0, i), x, ...list.slice(i)]; };
 const uid = () => Math.random().toString(36).slice(2, 10);
 const num = v => { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) ? n : null; };
 const repRange = reps => { const m = String(reps).match(/(\d+)(?:\s*[–-]\s*(\d+))?/); if (!m) return [null, null]; const lo = +m[1]; return [lo, m[2] ? +m[2] : lo]; };
@@ -170,8 +172,8 @@ const abByName = name => { for (const x of Object.values(AB)) { const v = x.list
 const abBlock = (k = todayKey()) => Math.max(0, Math.floor(daysBetween(AB_EPOCH, k) / AB_BLOCK_DAYS));
 const abSwitchDate = () => addDays(AB_EPOCH, (abBlock() + 1) * AB_BLOCK_DAYS);
 // Puts the current block's core exercise at the end of each session (run on every render).
-function applyAbBlock() {
-  const b = abBlock();
+function applyAbBlock(k = todayKey()) {
+  const b = abBlock(k);
   for (const id of Object.keys(AB)) {
     const exs = SESSIONS[id].exercises;
     const entry = { ...AB[id].list[b % AB[id].list.length], ab: true };
@@ -191,7 +193,7 @@ const WEEK = [
   { d: "Fri", label: "Lower B",        session: "lb" },
   { d: "Sat", label: "Cardio or sport", note: "Zone 2 or something active you enjoy. Optional: one hard interval session (6–10 × 20 s sled or bike sprints) — use the Timer tab." },
 ];
-const todayPlan = () => WEEK[new Date().getDay()];
+const planFor = k => WEEK[keyToDate(k).getDay()];
 const isLower = id => id === "la" || id === "lb";
 
 // ── WARM-UPS ─────────────────────────────────────────────────────
@@ -320,7 +322,10 @@ export default function Tengby() {
   const [waist, setWaist]         = usePersist(K.waist, {});
   const [unit, setUnit]           = usePersist(K.unit, "lb");
   UNIT = unit;
-  applyAbBlock();
+  // Day shown on the Today tab: null = today, or a past date key when catching up on a missed log.
+  const [pastDay, setPastDay]     = useState(null);
+  const day = tab === "today" && pastDay && pastDay < todayKey() ? pastDay : todayKey();
+  applyAbBlock(day);
   const [food, setFood]           = usePersist(K.food, {});
   const [start, setStart]         = usePersist(K.start, todayKey);
   const [lastDeload, setLastDeload] = usePersist(K.deload, null);
@@ -329,7 +334,7 @@ export default function Tengby() {
   const [logModal, setLogModal]   = useState(null); // { sessionId, deload }
   const [pendingPreset, setPendingPreset] = useState(null);
 
-  const plan = todayPlan();
+  const plan = planFor(day);
   const nextId = travel ? "travel" : plan.session || null; // null = no lifting scheduled today
   const deloadFrom = lastDeload || start;
   const daysSinceDeload = daysBetween(deloadFrom, todayKey());
@@ -337,9 +342,9 @@ export default function Tengby() {
   // A session saved from "Keep editing" keeps its id and date and replaces the original in place.
   const saveSession = data => {
     const isEdit = sessions.some(x => x.id === data.id);
-    setSessions(prev => isEdit ? prev.map(x => x.id === data.id ? data : x) : [data, ...prev]);
-    if (data.deload && !isEdit) setLastDeload(todayKey());
-    setLogModal(null); setTab("log");
+    setSessions(prev => isEdit ? prev.map(x => x.id === data.id ? data : x) : insertByDate(prev, data));
+    if (data.deload && !isEdit) setLastDeload(cur => cur && cur > data.date ? cur : data.date);
+    setLogModal(null); setPastDay(null); setTab("log");
   };
   const deleteSession = id => setSessions(prev => prev.filter(s => s.id !== id));
 
@@ -358,7 +363,7 @@ export default function Tengby() {
     if (typeof d.lastDeload === "string" && (!lastDeload || d.lastDeload > lastDeload)) setLastDeload(d.lastDeload);
     return { sessions: newSessions.length, weighins: nW.length, waist: nWa.length, food: nF.length };
   };
-  const openLog = (sessionId, deload = false) => setLogModal({ sessionId, deload });
+  const openLog = (sessionId, deload = false) => setLogModal({ sessionId, deload, date: day });
   const editSession = saved => SESSIONS[saved.dayId] && setLogModal({ sessionId: saved.dayId, deload: !!saved.deload, existing: saved });
 
   const tabs = [["today","Today"],["plan","Plan"],["log","Log"],["progress","Progress"],["food","Food"],["timer","Timer"]];
@@ -383,13 +388,13 @@ export default function Tengby() {
         </div>
         <nav style={s.tabs}>
           {tabs.map(([id,label]) => (
-            <button key={id} onClick={() => setTab(id)} style={{...s.tabBtn, ...(tab===id ? s.tabBtnActive : {})}}>{label}</button>
+            <button key={id} onClick={() => { setPastDay(null); setTab(id); }} style={{...s.tabBtn, ...(tab===id ? s.tabBtnActive : {})}}>{label}</button>
           ))}
         </nav>
       </header>
 
       <main style={s.main} key={unit}>
-        {tab === "today"    && <TodayTab nextId={nextId} plan={plan} sessions={sessions} travel={travel} daysSinceDeload={daysSinceDeload} start={start} weighins={weighins} food={food} openLog={openLog} editSession={editSession} goTab={setTab} />}
+        {tab === "today"    && <TodayTab day={day} setDay={setPastDay} nextId={nextId} plan={plan} sessions={sessions} travel={travel} daysSinceDeload={daysSinceDeload} start={start} weighins={weighins} food={food} openLog={openLog} editSession={editSession} goTab={setTab} />}
         {tab === "plan"     && <PlanTab openLog={openLog} />}
         {tab === "log"      && <LogTab sessions={sessions} deleteSession={deleteSession} editSession={editSession} backup={<>
           <ExportCard sessions={sessions} weighins={weighins} waist={waist} lastExport={lastExport} setLastExport={setLastExport} />
@@ -401,20 +406,26 @@ export default function Tengby() {
       </main>
 
       {logModal && (
-        <LogModal key={logModal.existing?.id || logModal.sessionId} session={SESSIONS[logModal.sessionId]} deload={logModal.deload} existing={logModal.existing}
-          history={logModal.existing ? sessions.filter(x => x.id !== logModal.existing.id) : sessions}
+        <LogModal key={logModal.existing?.id || logModal.sessionId} session={SESSIONS[logModal.sessionId]} deload={logModal.deload} existing={logModal.existing} date={logModal.existing?.date || logModal.date}
+          history={logModal.existing ? sessions.filter(x => x.id !== logModal.existing.id) : sessions.filter(x => x.date <= logModal.date)}
           onSave={saveSession} onClose={() => setLogModal(null)} />
       )}
     </div>
   );
 }
 
+const dayArrow = { width: 44, height: 44, background: "none", border: "1px solid #8886", borderRadius: 10, color: "inherit", fontSize: 24, lineHeight: 1 };
+
 // ── TODAY TAB ────────────────────────────────────────────────────
-function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weighins, food, openLog, editSession, goTab }) {
+function TodayTab({ day, setDay, nextId, plan, sessions: allSessions, travel, daysSinceDeload, start, weighins, food, openLog, editSession, goTab }) {
   const [showWarm, setShowWarm] = useState(false);
   const sess = nextId ? SESSIONS[nextId] : null;
   const today = todayKey();
-  const doneToday = sessions.filter(x => x.date === today);
+  const isToday = day === today;
+  const sessions = allSessions.filter(x => x.date <= day); // weight hints only look at what came before
+  const goDay = n => { const k = addDays(day, n); setDay(k >= today ? null : k); };
+  const dayName = isToday ? "Today" : day === addDays(today, -1) ? "Yesterday" : shortDate(day);
+  const doneToday = sessions.filter(x => x.date === day);
   const weekAgo = addDays(today, -6);
   const thisWeek = sessions.filter(x => x.date >= weekAgo && !x.deload).length;
   const weekNo = Math.floor(daysBetween(start, today) / 7) + 1;
@@ -429,14 +440,23 @@ function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weig
 
   return (
     <div>
-      <div style={s.statRow}>
+      <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 14}}>
+        <button style={dayArrow} onClick={() => goDay(-1)} aria-label="Previous day">‹</button>
+        <button style={{background: "none", border: "none", padding: 6, minHeight: 44, color: isToday ? colors.paper : colors.amber, font: "inherit", fontWeight: 600, textAlign: "center"}} onClick={() => setDay(null)} disabled={isToday}>
+          {isToday ? `Today · ${prettyDate(day)}` : prettyDate(day)}
+          {!isToday && <span style={{...s.hint, display: "block", color: colors.paperDim, fontWeight: 400}}>Tap to go back to today</span>}
+        </button>
+        <button style={{...dayArrow, opacity: isToday ? 0.25 : 1}} onClick={() => goDay(1)} disabled={isToday} aria-label="Next day">›</button>
+      </div>
+
+      {isToday && <div style={s.statRow}>
         <Stat label="Week" value={weekNo} />
         <Stat label="Sessions / 7d" value={`${thisWeek}/${travel ? 3 : 4}`} />
         <Stat label={`Weighed today (${UNIT})`} value={weighins[today] ? `${r1(fromLb(weighins[today]))}` : "—"} onClick={() => goTab("progress")} />
         <Stat label="Food checks" value={foodDone} onClick={() => goTab("food")} />
-      </div>
+      </div>}
 
-      {deloadDue && (
+      {isToday && deloadDue && (
         <section style={{...s.card, borderColor: colors.coral}}>
           <h2 style={{...s.cardTitle, color: colors.coral, marginBottom: 6}}>Deload due</h2>
           <p style={s.bodyText}>It's been {Math.floor(daysSinceDeload / 7)} weeks. Run this week light: same exercises, half the sets, about 70% of your weights. Tap "Log as deload" on each session — the clock resets after the first.</p>
@@ -454,7 +474,7 @@ function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weig
           </div>
           {doneSets > 0 && <div style={{...s.hint, color: colors.paperDim, marginTop: 6}}>{doneSets} set{doneSets === 1 ? "" : "s"} ticked off. Eat, sleep, recover.</div>}
         </section>
-        <section style={s.card}>
+        {isToday && <section style={s.card}>
           <div style={s.miniLabel}>Up next · {tmr.d}{travel ? " · travel" : ""}</div>
           <h2 style={{...s.cardTitle, fontSize: 28, margin: "2px 0 10px", color: tmrSess ? colors.amber : colors.sage}}>{tmrLabel}</h2>
           {tmrSess
@@ -466,12 +486,12 @@ function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weig
               <button key={id} style={s.chipBtn} onClick={() => openLog(id)}>{SESSIONS[id].short}</button>
             ))}
           </div>
-        </section>
+        </section>}
       </>}
 
       {!finished && !sess && (
         <section style={s.card}>
-          <div style={s.miniLabel}>Today · {plan.d}</div>
+          <div style={s.miniLabel}>{dayName} · {plan.d}</div>
           <h2 style={{...s.cardTitle, fontSize: 28, margin: "2px 0 10px", color: colors.sage}}>{plan.label}</h2>
           <p style={{...s.bodyText, margin: 0}}>{plan.note}</p>
           <div style={s.pickRow}>
@@ -484,7 +504,7 @@ function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weig
       )}
 
       {!finished && sess && <section style={s.card}>
-        <div style={s.miniLabel}>{travel ? "Travel session" : `Today · ${plan.d}`}</div>
+        <div style={s.miniLabel}>{travel ? "Travel session" : `${dayName} · ${plan.d}`}</div>
         <h2 style={{...s.cardTitle, fontSize: 28, margin: "2px 0 12px", color: colors.amber}}>{sess.label}</h2>
         <button style={s.warmToggle} onClick={() => setShowWarm(v => !v)}>
           <span>Warm-up · ~8 min</span><span style={{color: colors.paperDim}}>{showWarm ? "▲" : "▼"}</span>
@@ -492,7 +512,7 @@ function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weig
         {showWarm && <div style={{padding: "2px 0 10px"}}><WarmupList id={nextId} compact /><div style={{...s.hint, marginTop: 6}}>Then ramp-up sets on the first big lift — the app works them out when you start.</div></div>}
         <ExerciseList exercises={sess.exercises} sessions={sessions} />
         <div style={s.dayActions}>
-          <button style={s.dayActionBtn} onClick={() => openLog(nextId)}>Start session</button>
+          <button style={s.dayActionBtn} onClick={() => openLog(nextId)}>{isToday ? "Start session" : "Log this workout"}</button>
           {deloadDue && <button style={s.dayActionBtnAlt} onClick={() => openLog(nextId, true)}>Log as deload</button>}
         </div>
         {!travel && (
@@ -505,7 +525,7 @@ function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weig
         )}
       </section>}
 
-      <section style={s.card}>
+      {isToday && <section style={s.card}>
         <h2 style={s.cardTitle}>Every day</h2>
         <ul style={s.tipList}>
           <li style={s.tipItem}>8,000–10,000 steps</li>
@@ -513,7 +533,7 @@ function TodayTab({ nextId, plan, sessions, travel, daysSinceDeload, start, weig
           <li style={s.tipItem}>Protein at every meal — tick it off in Food</li>
           {travel && <li style={s.tipItem}>Travel: eat at maintenance, 1 cupped hand of carbs per meal, hold protein</li>}
         </ul>
-      </section>
+      </section>}
     </div>
   );
 }
@@ -565,7 +585,7 @@ function exDataFromSaved(session, saved, history) {
   });
 }
 
-function LogModal({ session, deload, existing, history, onSave, onClose }) {
+function LogModal({ session, deload, existing, date, history, onSave, onClose }) {
   const [exData, setExData] = useState(() => existing ? exDataFromSaved(session, existing, history) : session.exercises.map(ex => {
     const sug = suggestion(history, ex);
     const n = deload ? Math.max(1, Math.ceil(ex.sets / 2)) : ex.sets;
@@ -608,8 +628,9 @@ function LogModal({ session, deload, existing, history, onSave, onClose }) {
       };
     }));
   };
-  const [warmOpen, setWarmOpen] = useState(!deload && !existing);
-  const [warmDone, setWarmDone] = useState(!!existing);
+  const late = !existing && date < todayKey(); // logging a past day: no warm-up or rest timers
+  const [warmOpen, setWarmOpen] = useState(!deload && !existing && !late);
+  const [warmDone, setWarmDone] = useState(!!existing || late);
   const [rest, setRest] = useState(null); // { end, total, name }
   const [now, setNow] = useState(Date.now());
 
@@ -629,7 +650,7 @@ function LogModal({ session, deload, existing, history, onSave, onClose }) {
   const toggleSetDone = (ei, si) => {
     const ex = exData[ei], st = ex.loggedSets[si];
     if (!st.done) {
-      if (ex.rest) { buzzed.current = false; setRest({ end: Date.now() + ex.rest * 1000, total: ex.rest, name: ex.name }); setNow(Date.now()); }
+      if (ex.rest && !late) { buzzed.current = false; setRest({ end: Date.now() + ex.rest * 1000, total: ex.rest, name: ex.name }); setNow(Date.now()); }
     }
     setExData(prev => prev.map((e, i) => i !== ei ? e : { ...e, loggedSets: e.loggedSets.map((x, j) => j !== si ? x : { ...x, done: !x.done, reps: x.reps || (!x.done ? String(repRange(e.reps)[1] || "") : x.reps) }) }));
   };
@@ -641,7 +662,7 @@ function LogModal({ session, deload, existing, history, onSave, onClose }) {
 
   const handleSave = () => onSave({
     // ts is bumped on edit so the updated session goes out again with the next "Copy for Claude"
-    id: existing ? existing.id : uid(), date: existing ? existing.date : todayKey(), ts: Date.now(), dayId: session.id,
+    id: existing ? existing.id : uid(), date, ts: Date.now(), dayId: session.id,
     dayLabel: session.label + (deload ? " (deload)" : ""), deload,
     exercises: exData.map(ex => ({ name: ex.name, ...(ex.swappedFrom ? { swappedFrom: ex.swappedFrom } : {}), planned: `${ex.sets} × ${ex.reps}`, sets: ex.loggedSets })),
     notes, rpe,
@@ -653,7 +674,7 @@ function LogModal({ session, deload, existing, history, onSave, onClose }) {
         <div style={s.modalHeader}>
           <div>
             <div style={s.modalTitle}>{session.label}</div>
-            <div style={s.modalSub}>{existing ? `Editing ${existing.date === todayKey() ? "today's" : prettyDate(existing.date) + "'s"} session — pick up where you left off` : deload ? "Deload — half sets, ~70% weight" : "Tick a set to start its rest timer"}</div>
+            <div style={s.modalSub}>{existing ? `Editing ${existing.date === todayKey() ? "today's" : prettyDate(existing.date) + "'s"} session — pick up where you left off` : late ? `Logging ${prettyDate(date)}${deload ? " — deload" : ""}` : deload ? "Deload — half sets, ~70% weight" : "Tick a set to start its rest timer"}</div>
           </div>
           <button onClick={onClose} style={s.closeBtn} aria-label="Close">✕</button>
         </div>
